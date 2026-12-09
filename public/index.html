@@ -17,6 +17,8 @@
 <div class="stat">RC Received<strong id="rcReceived">0</strong></div>
 <div class="stat">Number Plate Pending<strong id="platePending">0</strong></div>
 <div class="stat">Employees<strong id="employeeCount">0</strong></div>
+<div class="stat">Private Vehicles<strong id="privateCount">0</strong></div>
+<div class="stat">Commercial Vehicles<strong id="commercialCount">0</strong></div>
 </section>
 <section class="panel" style="margin-bottom:16px">
 <h2>Employee-wise Follow-up</h2>
@@ -74,6 +76,8 @@ function updateStats(){
   $("rcPending").textContent=rcPending;
   $("rcReceived").textContent=rcReceived;
   $("employeeCount").textContent=employees.size;
+  $("privateCount").textContent=items.filter(x=>(x.vehicleType||"Private")==="Private").length;
+  $("commercialCount").textContent=items.filter(x=>x.vehicleType==="Commercial").length;
   const rows=[...employees.entries()].sort((a,b)=>a[0].localeCompare(b[0]));
   $("employeeSummary").innerHTML=rows.length?rows.map(([name,r])=>"<tr><td>"+esc(name)+"</td><td>"+r.total+"</td><td>"+r.rcPending+"</td><td>"+r.rcReceived+"</td><td>"+r.platePending+"</td></tr>").join(""):'<tr><td colspan="5" class="muted">No employee follow-up records available.</td></tr>';
 }
