@@ -148,7 +148,7 @@ app.patch("/api/tasks/:id", async (req, res) => {
     if (req.body.rcReceivedDate !== undefined) {
       const value = clean(req.body.rcReceivedDate);
       if (!value) update.rcReceivedDate = null;
-      else if (/^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00.000Z"))) {
+      else if (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00.000Z"))) {
         update.rcReceivedDate = new Date(value + "T00:00:00.000Z");
       } else return res.status(400).json({ error: "Please enter a valid RC received date." });
     }
