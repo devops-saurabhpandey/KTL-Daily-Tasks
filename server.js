@@ -160,7 +160,7 @@ app.post("/api/tasks/:id/payments", async (req, res) => {
       createdAt: new Date()
     };
     const result = await tasks.updateOne(
-      { _id: taskId, $expr: { $lte: [{ $add: [{ $ifNull: ["$paidTotal", 0] }, amount] }, { $ifNull: ["$rtoFee", 0] }] } },
+      { _id: taskId, $expr: { $lte: [{ $add: [{ $ifNull: ["$paidTotal", 0] }, amount] }, { $ifNull: ["$rtoBrokerage", { $ifNull: ["$rtoFee", 0] }] }] } },
       { $push: { payments: payment }, $inc: { paidTotal: amount }, $set: { updatedAt: new Date() } }
     );
     if (!result.matchedCount) {
