@@ -127,12 +127,50 @@ app.post("/api/tasks", async (req, res) => {
       customerName, executiveName, outlet, exShowroomPrice, taxAmount, penalty, phone, chassisNumber, engineNumber, vehicleNumber, vehicleType, taskDate,
       numberPlateStatus: req.body.numberPlateStatus === "Received" ? "Received" : "Pending",
       rcStatus: req.body.rcStatus === "Received" ? "Received" : "Pending",
-      rcReceivedDate, rtoFee, applicationStatus, documentVerificationStatus, registrationNumber,
+      rcReceivedDate, rtoFee, paidTotal: 0, payments: [], applicationStatus, documentVerificationStatus, registrationNumber,
       createdAt: now, updatedAt: now
     };
     const result = await tasks.insertOne(item);
     res.status(201).json({ ...item, _id: result.insertedId });
   } catch (e) { res.status(500).json({ error: "Unable to save task." }); }
+});
+
+app.post("/api/tasks/:id/payments", async (req, res) => {
+  try {
+    if (!tasks) return res.status(503).json({ error: "Database is not connected. Set MONGODB_URI." });
+    if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid task ID." });
+    const taskId = new ObjectId(req.params.id);
+    const amount = Number(req.body.amount);
+    if (!Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: "Payment amount must be greater than zero." });
+    const method = clean(req.body.method);
+    if (!["Cash", "UPI", "Bank Transfer", "Card", "Cheque"].includes(method)) return res.status(400).json({ error: "Please select a valid payment method." });
+    const paymentDateInput = clean(req.body.paymentDate);
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(paymentDateInput) || Number.isNaN(Date.parse(paymentDateInput + "T00:00:00.000Z"))) {
+      return res.status(400).json({ error: "Please enter a valid payment date." });
+    }
+    const existing = await tasks.findOne({ _id: taskId });
+    if (!existing) return res.status(404).json({ error: "Task not found." });
+    const payment = {
+      paymentId: new ObjectId().toString(),
+      amount,
+      method,
+      paymentDate: new Date(paymentDateInput + "T00:00:00.000Z"),
+      receiptNumber: clean(req.body.receiptNumber),
+      reference: clean(req.body.reference),
+      createdAt: new Date()
+    };
+    const result = await tasks.updateOne(
+      { _id: taskId, $expr: { $lte: [{ $add: [{ $ifNull: ["$paidTotal", 0] }, amount] }, { $ifNull: ["$rtoFee", 0] }] } },
+      { $push: { payments: payment }, $inc: { paidTotal: amount }, $set: { updatedAt: new Date() } }
+    );
+    if (!result.matchedCount) {
+      const latest = await tasks.findOne({ _id: taskId }, { projection: { rtoFee: 1, paidTotal: 1 } });
+      if (!latest) return res.status(404).json({ error: "Task not found." });
+      return res.status(400).json({ error: "Payment exceeds the remaining RTO fee balance.", due: Math.max(0, Number(latest.rtoFee || 0) - Number(latest.paidTotal || 0)) });
+    }
+    const updated = await tasks.findOne({ _id: taskId });
+    res.status(201).json({ success: true, paidTotal: updated.paidTotal || 0, due: Math.max(0, Number(updated.rtoFee || 0) - Number(updated.paidTotal || 0)), payments: updated.payments || [] });
+  } catch (e) { res.status(500).json({ error: "Unable to record payment." }); }
 });
 
 app.patch("/api/tasks/:id", async (req, res) => {
