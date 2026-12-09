@@ -137,6 +137,16 @@ app.patch("/api/tasks/:id", async (req, res) => {
     for (const key of ["numberPlateStatus", "rcStatus"]) {
       if (["Received", "Pending"].includes(req.body[key])) update[key] = req.body[key];
     }
+    if (req.body.rcReceivedDate !== undefined) {
+      const value = clean(req.body.rcReceivedDate);
+      if (!value) update.rcReceivedDate = null;
+      else if (/^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00.000Z"))) {
+        update.rcReceivedDate = new Date(value + "T00:00:00.000Z");
+      } else return res.status(400).json({ error: "Please enter a valid RC received date." });
+    }
+    if (update.rcStatus === "Received" && !("rcReceivedDate" in update) && !existing.rcReceivedDate) {
+      update.rcReceivedDate = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
+    }
     if (update.outlet !== undefined && !OUTLETS.includes(update.outlet)) return res.status(400).json({ error: "Please select a valid outlet." });
     if (update.vehicleType !== undefined && !["Private", "Commercial"].includes(update.vehicleType)) return res.status(400).json({ error: "Please select Private or Commercial vehicle." });
     if (update.vehicleNumber) update.vehicleNumber = update.vehicleNumber.toUpperCase();
