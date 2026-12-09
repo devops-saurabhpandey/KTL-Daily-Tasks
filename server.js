@@ -100,6 +100,13 @@ app.post("/api/tasks", async (req, res) => {
     if (!["Private", "Commercial"].includes(vehicleType)) return res.status(400).json({ error: "Please select Private or Commercial vehicle." });
     const exShowroomPrice = Number(req.body.exShowroomPrice ?? 0);
     if (!Number.isFinite(exShowroomPrice) || exShowroomPrice < 0) return res.status(400).json({ error: "Ex-showroom price must be a valid non-negative number." });
+    const rtoFee = Number(req.body.rtoFee ?? 0);
+    if (!Number.isFinite(rtoFee) || rtoFee < 0) return res.status(400).json({ error: "RTO fee must be a valid non-negative number." });
+    const applicationStatus = clean(req.body.applicationStatus) || "Pending";
+    const documentVerificationStatus = clean(req.body.documentVerificationStatus) || "Pending";
+    const registrationNumber = clean(req.body.registrationNumber).toUpperCase();
+    if (!["Pending", "Submitted", "Under Process", "Objection", "Approved", "Rejected", "Completed"].includes(applicationStatus)) return res.status(400).json({ error: "Invalid application status." });
+    if (!["Pending", "Verified", "Deficient"].includes(documentVerificationStatus)) return res.status(400).json({ error: "Invalid document verification status." });
     const taxAmount = Number(req.body.taxAmount ?? 0);
     const penalty = Number(req.body.penalty ?? 0);
     if (!Number.isFinite(taxAmount) || taxAmount < 0 || !Number.isFinite(penalty) || penalty < 0) return res.status(400).json({ error: "Tax amount and penalty must be valid non-negative numbers." });
@@ -120,7 +127,7 @@ app.post("/api/tasks", async (req, res) => {
       customerName, executiveName, outlet, exShowroomPrice, taxAmount, penalty, phone, chassisNumber, engineNumber, vehicleNumber, vehicleType, taskDate,
       numberPlateStatus: req.body.numberPlateStatus === "Received" ? "Received" : "Pending",
       rcStatus: req.body.rcStatus === "Received" ? "Received" : "Pending",
-      rcReceivedDate,
+      rcReceivedDate, rtoFee, applicationStatus, documentVerificationStatus, registrationNumber,
       createdAt: now, updatedAt: now
     };
     const result = await tasks.insertOne(item);
@@ -142,6 +149,10 @@ app.patch("/api/tasks/:id", async (req, res) => {
     if (typeof req.body.taskDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.body.taskDate)) update.taskDate = new Date(req.body.taskDate + "T00:00:00.000Z");
     if (req.body.exShowroomPrice !== undefined) { const amount = Number(req.body.exShowroomPrice); if (!Number.isFinite(amount) || amount < 0) return res.status(400).json({ error: "Ex-showroom price must be a valid non-negative number." }); update.exShowroomPrice = amount; }
     for (const key of ["taxAmount", "penalty"]) { if (req.body[key] !== undefined) { const amount = Number(req.body[key]); if (!Number.isFinite(amount) || amount < 0) return res.status(400).json({ error: "Tax amount and penalty must be valid non-negative numbers." }); update[key] = amount; } }
+    if (req.body.rtoFee !== undefined) { const amount = Number(req.body.rtoFee); if (!Number.isFinite(amount) || amount < 0) return res.status(400).json({ error: "RTO fee must be a valid non-negative number." }); update.rtoFee = amount; }
+    if (req.body.applicationStatus !== undefined) { if (!["Pending", "Submitted", "Under Process", "Objection", "Approved", "Rejected", "Completed"].includes(req.body.applicationStatus)) return res.status(400).json({ error: "Invalid application status." }); update.applicationStatus = req.body.applicationStatus; }
+    if (req.body.documentVerificationStatus !== undefined) { if (!["Pending", "Verified", "Deficient"].includes(req.body.documentVerificationStatus)) return res.status(400).json({ error: "Invalid document verification status." }); update.documentVerificationStatus = req.body.documentVerificationStatus; }
+    if (typeof req.body.registrationNumber === "string") update.registrationNumber = clean(req.body.registrationNumber).toUpperCase();
     for (const key of ["numberPlateStatus", "rcStatus"]) {
       if (["Received", "Pending"].includes(req.body[key])) update[key] = req.body[key];
     }
