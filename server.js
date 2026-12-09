@@ -105,6 +105,13 @@ app.post("/api/tasks", async (req, res) => {
     if (!Number.isFinite(taxAmount) || taxAmount < 0 || !Number.isFinite(penalty) || penalty < 0) return res.status(400).json({ error: "Tax amount and penalty must be valid non-negative numbers." });
     const taskDateInput = clean(req.body.taskDate);
     const taskDate = taskDateInput && /^\d{4}-\d{2}-\d{2}$/.test(taskDateInput) ? new Date(taskDateInput + "T00:00:00.000Z") : new Date();
+    const rcReceivedDateInput = clean(req.body.rcReceivedDate);
+    if (rcReceivedDateInput && (!/^\d{4}-\d{2}-\d{2}$/.test(rcReceivedDateInput) || Number.isNaN(Date.parse(rcReceivedDateInput + "T00:00:00.000Z")))) {
+      return res.status(400).json({ error: "Please enter a valid RC received date." });
+    }
+    const rcReceivedDate = rcReceivedDateInput
+      ? new Date(rcReceivedDateInput + "T00:00:00.000Z")
+      : (req.body.rcStatus === "Received" ? new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z") : null);
     if (!customerName) return res.status(400).json({ error: "Customer name is required." });
     if (!executiveName) return res.status(400).json({ error: "Executive name is required." });
     if (!OUTLETS.includes(outlet)) return res.status(400).json({ error: "Please select a valid outlet." });
@@ -113,6 +120,7 @@ app.post("/api/tasks", async (req, res) => {
       customerName, executiveName, outlet, exShowroomPrice, taxAmount, penalty, phone, chassisNumber, engineNumber, vehicleNumber, vehicleType, taskDate,
       numberPlateStatus: req.body.numberPlateStatus === "Received" ? "Received" : "Pending",
       rcStatus: req.body.rcStatus === "Received" ? "Received" : "Pending",
+      rcReceivedDate,
       createdAt: now, updatedAt: now
     };
     const result = await tasks.insertOne(item);
