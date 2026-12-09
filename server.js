@@ -100,8 +100,8 @@ app.post("/api/tasks", async (req, res) => {
     if (!["Private", "Commercial"].includes(vehicleType)) return res.status(400).json({ error: "Please select Private or Commercial vehicle." });
     const exShowroomPrice = Number(req.body.exShowroomPrice ?? 0);
     if (!Number.isFinite(exShowroomPrice) || exShowroomPrice < 0) return res.status(400).json({ error: "Ex-showroom price must be a valid non-negative number." });
-    const rtoFee = Number(req.body.rtoFee ?? 0);
-    if (!Number.isFinite(rtoFee) || rtoFee < 0) return res.status(400).json({ error: "RTO fee must be a valid non-negative number." });
+    const rtoBrokerage = Number(req.body.rtoBrokerage ?? 0);
+    if (!Number.isFinite(rtoBrokerage) || rtoBrokerage < 0) return res.status(400).json({ error: "RTO brokerage must be a valid non-negative number." });
     const applicationStatus = clean(req.body.applicationStatus) || "Pending";
     const documentVerificationStatus = clean(req.body.documentVerificationStatus) || "Pending";
     const registrationNumber = clean(req.body.registrationNumber).toUpperCase();
@@ -127,7 +127,7 @@ app.post("/api/tasks", async (req, res) => {
       customerName, executiveName, outlet, exShowroomPrice, taxAmount, penalty, phone, chassisNumber, engineNumber, vehicleNumber, vehicleType, taskDate,
       numberPlateStatus: req.body.numberPlateStatus === "Received" ? "Received" : "Pending",
       rcStatus: req.body.rcStatus === "Received" ? "Received" : "Pending",
-      rcReceivedDate, rtoFee, paidTotal: 0, payments: [], applicationStatus, documentVerificationStatus, registrationNumber,
+      rcReceivedDate, rtoBrokerage, paidTotal: 0, payments: [], applicationStatus, documentVerificationStatus, registrationNumber,
       createdAt: now, updatedAt: now
     };
     const result = await tasks.insertOne(item);
@@ -164,12 +164,12 @@ app.post("/api/tasks/:id/payments", async (req, res) => {
       { $push: { payments: payment }, $inc: { paidTotal: amount }, $set: { updatedAt: new Date() } }
     );
     if (!result.matchedCount) {
-      const latest = await tasks.findOne({ _id: taskId }, { projection: { rtoFee: 1, paidTotal: 1 } });
+      const latest = await tasks.findOne({ _id: taskId }, { projection: { rtoBrokerage: 1, rtoFee: 1, paidTotal: 1 } });
       if (!latest) return res.status(404).json({ error: "Task not found." });
-      return res.status(400).json({ error: "Payment exceeds the remaining RTO fee balance.", due: Math.max(0, Number(latest.rtoFee || 0) - Number(latest.paidTotal || 0)) });
+      return res.status(400).json({ error: "Payment exceeds the remaining RTO brokerage balance.", due: Math.max(0, Number(latest.rtoBrokerage ?? latest.rtoFee ?? 0) - Number(latest.paidTotal || 0)) });
     }
     const updated = await tasks.findOne({ _id: taskId });
-    res.status(201).json({ success: true, paidTotal: updated.paidTotal || 0, due: Math.max(0, Number(updated.rtoFee || 0) - Number(updated.paidTotal || 0)), payments: updated.payments || [] });
+    res.status(201).json({ success: true, paidTotal: updated.paidTotal || 0, due: Math.max(0, Number(updated.rtoBrokerage ?? updated.rtoFee ?? 0) - Number(updated.paidTotal || 0)), payments: updated.payments || [] });
   } catch (e) { res.status(500).json({ error: "Unable to record payment." }); }
 });
 
@@ -187,7 +187,7 @@ app.patch("/api/tasks/:id", async (req, res) => {
     if (typeof req.body.taskDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.body.taskDate)) update.taskDate = new Date(req.body.taskDate + "T00:00:00.000Z");
     if (req.body.exShowroomPrice !== undefined) { const amount = Number(req.body.exShowroomPrice); if (!Number.isFinite(amount) || amount < 0) return res.status(400).json({ error: "Ex-showroom price must be a valid non-negative number." }); update.exShowroomPrice = amount; }
     for (const key of ["taxAmount", "penalty"]) { if (req.body[key] !== undefined) { const amount = Number(req.body[key]); if (!Number.isFinite(amount) || amount < 0) return res.status(400).json({ error: "Tax amount and penalty must be valid non-negative numbers." }); update[key] = amount; } }
-    if (req.body.rtoFee !== undefined) { const amount = Number(req.body.rtoFee); if (!Number.isFinite(amount) || amount < 0) return res.status(400).json({ error: "RTO fee must be a valid non-negative number." }); update.rtoFee = amount; }
+    if (req.body.rtoBrokerage !== undefined) { const amount = Number(req.body.rtoBrokerage); if (!Number.isFinite(amount) || amount < 0) return res.status(400).json({ error: "RTO brokerage must be a valid non-negative number." }); if (amount < Number(existing.paidTotal || 0)) return res.status(400).json({ error: "RTO brokerage cannot be less than the amount already collected." }); update.rtoBrokerage = amount; }
     if (req.body.applicationStatus !== undefined) { if (!["Pending", "Submitted", "Under Process", "Objection", "Approved", "Rejected", "Completed"].includes(req.body.applicationStatus)) return res.status(400).json({ error: "Invalid application status." }); update.applicationStatus = req.body.applicationStatus; }
     if (req.body.documentVerificationStatus !== undefined) { if (!["Pending", "Verified", "Deficient"].includes(req.body.documentVerificationStatus)) return res.status(400).json({ error: "Invalid document verification status." }); update.documentVerificationStatus = req.body.documentVerificationStatus; }
     if (typeof req.body.registrationNumber === "string") update.registrationNumber = clean(req.body.registrationNumber).toUpperCase();
