@@ -44,24 +44,25 @@ Department membership does not itself grant access to every record in that depar
 
 Departments and outlets are many-to-many. A department can operate at many outlets; an outlet can host many departments. Model this using a separate `outlet_departments` relationship collection or a reviewed, consistently enforced `departmentIds` field on outlet records. Do not place city names in departments or department names in the outlet master.
 
-Recommended initial relationship collection:
+Implemented initial relationship representation:
 
-- `outletId` — stable Outlet ObjectId
-- `departmentId` — stable Department ObjectId
-- `active` — whether the department currently operates at that outlet
-- `createdAt`, `updatedAt`, `createdBy`, `updatedBy`
+- One `outlet_departments` document per outlet, with a unique `outletId`.
+- `departmentIds` is the validated set of active Department ObjectIds for that outlet.
+- `version` is incremented on each replacement; the Admin PUT endpoint requires `expectedVersion` to reject stale concurrent edits.
+- `createdAt`, `updatedAt`, `createdBy`, `updatedBy` provide attribution.
 
-Add a unique compound index on `(outletId, departmentId)`. This avoids embedding competing copies of relationship data in multiple master records.
+A single document makes the complete relationship-set replacement atomic on standalone MongoDB as well as replica sets. It avoids partially-applied multi-document replacements. The API preserves the outlet and department master records; removing a relationship does not delete either master.
 
 ## 5. Proposed API contract
 
 All routes below are proposals, not implemented endpoints:
 
-- `GET /api/departments`: authenticated list; employees see only active departments they are permitted to use, Admin can request inactive entries.
+- `GET /api/departments`: authenticated list of active departments; Admin can request inactive entries.
 - `POST /api/departments`: Admin only; create department after code/name validation and audit.
 - `PATCH /api/departments/:id`: Admin only; allow display-name/description/active changes; never mutate stable code after issuance.
 - `GET /api/outlets/:id/departments`: return active department relationships for an outlet, subject to outlet access.
-- `PUT /api/outlets/:id/departments`: Admin only; replace relationship set with explicit validation and audit. Prefer a version/precondition to prevent lost concurrent updates.
+- `PUT /api/outlets/:id/departments`: Admin only; replace relationship set with validated IDs and required `expectedVersion`; stale writes return HTTP 409.
+- Employee department assignments are deliberately not included in this implementation yet; the cardinality and exact assignment policy must be confirmed before changing `users`.
 - `POST /api/users` and `PATCH /api/users/:id`: accept department assignment only after the department and outlet relationship are validated; preserve old request compatibility during transition.
 - `GET /api/users`: Admin-only employee account list must return safe public fields, including department display values/IDs, never password hashes, salts or session tokens.
 
@@ -101,4 +102,4 @@ Every endpoint must validate ObjectIds, reject unknown fields, use bounded pagin
 
 ## 9. Explicit non-goals
 
-This design does not create or seed departments, rewrite employees, migrate legacy outlet assignments, reinterpret `division`, implement screens, connect external systems, merge PRs, or deploy. Continue using the existing KTL self-hosted MongoDB baseline; no external database or cloud dependency is introduced.
+This design does not seed departments, assign departments to employees, rewrite employees, migrate legacy outlet assignments, reinterpret `division`, implement screens, connect external systems, merge PRs, or deploy. Continue using the existing KTL self-hosted MongoDB baseline; no external database or cloud dependency is introduced.
