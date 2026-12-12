@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createAuth, ROLES } = require("../auth");
+const { canAccessOutlet, taskOutletFilter, canModifyTasks } = require("../access-control");
 
 function harness(userCollectionOverrides = {}) {
   const routes = { get: {}, post: {}, patch: {} };
@@ -75,4 +76,22 @@ test("first-admin bootstrap stores a fixed singleton ID and never returns passwo
     if (previous === undefined) delete process.env.KTL_BOOTSTRAP_SECRET;
     else process.env.KTL_BOOTSTRAP_SECRET = previous;
   }
+});
+
+test("Admin can access every outlet", () => {
+  assert.equal(canAccessOutlet({ role: "Admin", outlets: [] }, "Ramadevi"), true);
+});
+test("employee outlet access is restricted to assigned outlets", () => {
+  const manager = { role: "Manager", outlets: ["Ramadevi"] };
+  assert.equal(canAccessOutlet(manager, "Ramadevi"), true);
+  assert.equal(canAccessOutlet(manager, "Chunniganj"), false);
+});
+test("Auditor can read but cannot modify tasks", () => {
+  const auditor = { role: "Auditor", outlets: ["Kannauj"] };
+  assert.deepEqual(taskOutletFilter(auditor), { outlet: { $in: ["Kannauj"] } });
+  assert.equal(canModifyTasks(auditor), false);
+});
+test("Manager and Executive can modify tasks, Admin is unrestricted", () => {
+  for (const role of ["Admin", "Manager", "Executive"]) assert.equal(canModifyTasks({ role }), true);
+  assert.equal(taskOutletFilter({ role: "Admin" }), null);
 });
