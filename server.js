@@ -12,7 +12,8 @@ const MONGODB_URI = process.env.MONGODB_URI;
 const DB_NAME = process.env.MONGODB_DB || "ktl_daily_tasks";
 const OUTLETS = ["Ramadevi","Chunniganj","Keshav Nagar","Kannauj","Shivraj pur","Bilhaur","Unnao","Fatehpur"];
 let tasks;
-let requireAuth = (req, res) => res.status(503).json({ error: "Authentication is unavailable until MongoDB is connected." });
+let auth = { requireAuth: (req, res) => res.status(503).json({ error: "Authentication is unavailable until MongoDB is connected." }), requireRole: () => (req, res) => res.status(503).json({ error: "Authentication is unavailable." }) };
+const canAccessOutlet = (user, outlet) => user.role === "Admin" || (Array.isArray(user.outlets) && user.outlets.includes(outlet));
 
 function clean(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -71,7 +72,7 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok", app: "KTL Daily Tasks", database: tasks ? "connected" : "not_configured_or_disconnected" });
 });
 
-app.get("/api/tasks", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+app.get("/api/tasks", (req, res, next) => auth.requireAuth(req, res, next), async (req, res) => {
   try {
     if (!tasks) return res.status(503).json({ error: "Database is not connected. Set MONGODB_URI in deployment environment." });
     const q = clean(req.query.q);
@@ -83,12 +84,13 @@ app.get("/api/tasks", (req, res, next) => requireAuth(req, res, next), async (re
         { vehicleNumber: { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } }
       ]
     } : {};
+    if (req.user.role !== "Admin") filter.outlet = { $in: Array.isArray(req.user.outlets) ? req.user.outlets : [] };
     const rows = await tasks.find(filter).sort({ createdAt: -1 }).limit(500).toArray();
     res.json(rows);
   } catch (e) { res.status(500).json({ error: "Unable to load tasks." }); }
 });
 
-app.post("/api/tasks", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+app.post("/api/tasks", (req, res, next) => auth.requireAuth(req, res, next), (req, res, next) => auth.requireRole("Admin", "Manager", "Executive")(req, res, next), async (req, res) => {
   try {
     if (!tasks) return res.status(503).json({ error: "Database is not connected. Set MONGODB_URI." });
     const customerName = clean(req.body.customerName);
@@ -110,6 +112,7 @@ app.post("/api/tasks", (req, res, next) => requireAuth(req, res, next), async (r
     if (!customerName) return res.status(400).json({ error: "Customer name is required." });
     if (!executiveName) return res.status(400).json({ error: "Executive name is required." });
     if (!OUTLETS.includes(outlet)) return res.status(400).json({ error: "Please select a valid outlet." });
+    if (!canAccessOutlet(req.user, outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
     const now = new Date();
     const item = {
       customerName, executiveName, outlet, exShowroomPrice, taxAmount, penalty, phone, chassisNumber, engineNumber, vehicleNumber, vehicleType, taskDate,
@@ -122,13 +125,14 @@ app.post("/api/tasks", (req, res, next) => requireAuth(req, res, next), async (r
   } catch (e) { res.status(500).json({ error: "Unable to save task." }); }
 });
 
-app.patch("/api/tasks/:id", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
+app.patch("/api/tasks/:id", (req, res, next) => auth.requireAuth(req, res, next), (req, res, next) => auth.requireRole("Admin", "Manager", "Executive")(req, res, next), async (req, res) => {
   try {
     if (!tasks) return res.status(503).json({ error: "Database is not connected. Set MONGODB_URI." });
     if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid task ID." });
     const taskId = new ObjectId(req.params.id);
     const existing = await tasks.findOne({ _id: taskId });
     if (!existing) return res.status(404).json({ error: "Task not found." });
+    if (!canAccessOutlet(req.user, existing.outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
     const update = {};
     for (const key of ["customerName", "executiveName", "outlet", "phone", "chassisNumber", "engineNumber", "vehicleNumber", "vehicleType"]) {
       if (typeof req.body[key] === "string") update[key] = clean(req.body[key]);
@@ -140,6 +144,7 @@ app.patch("/api/tasks/:id", (req, res, next) => requireAuth(req, res, next), asy
       if (["Received", "Pending"].includes(req.body[key])) update[key] = req.body[key];
     }
     if (update.outlet !== undefined && !OUTLETS.includes(update.outlet)) return res.status(400).json({ error: "Please select a valid outlet." });
+    if (update.outlet !== undefined && !canAccessOutlet(req.user, update.outlet)) return res.status(403).json({ error: "You cannot move this task to an unassigned outlet." });
     if (update.vehicleType !== undefined && !["Private", "Commercial"].includes(update.vehicleType)) return res.status(400).json({ error: "Please select Private or Commercial vehicle." });
     if (update.vehicleNumber) update.vehicleNumber = update.vehicleNumber.toUpperCase();
     update.updatedAt = new Date();
@@ -165,7 +170,7 @@ async function start() {
     await client.connect();
     const db = client.db(DB_NAME);
     tasks = db.collection("tasks");
-    requireAuth = createAuth({ app, db });
+    auth = createAuth({ app, db, outlets: OUTLETS });
     app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
     await db.collection("users").createIndex({ username: 1 }, { unique: true });
     await db.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true });
