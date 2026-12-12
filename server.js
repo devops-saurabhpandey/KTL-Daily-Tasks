@@ -3,6 +3,7 @@ const { MongoClient, ObjectId } = require("mongodb");
 const path = require("path");
 const { createAuth } = require("./auth");
 const { canAccessOutlet, taskOutletFilter } = require("./access-control");
+const { registerCustomerRoutes } = require("./customer-api");
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
@@ -183,6 +184,7 @@ async function configureDatabase(db) {
   tasks = db.collection("tasks");
   auditLogs = db.collection("audit_logs");
   auth = createAuth({ app, db, outlets: OUTLETS });
+  registerCustomerRoutes({ app, db, auth, outlets: OUTLETS });
   app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
   await db.collection("users").createIndex({ username: 1 }, { unique: true });
   await db.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true });
@@ -190,6 +192,8 @@ async function configureDatabase(db) {
   await auditLogs.createIndex({ createdAt: -1 });
   await auditLogs.createIndex({ actorId: 1, createdAt: -1 });
   await tasks.createIndex({ createdAt: -1 });
+  await db.collection("customers").createIndex({ outlet: 1, createdAt: -1 });
+  await db.collection("customers").createIndex({ division: 1, status: 1, createdAt: -1 });
   return app;
 }
 
