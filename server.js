@@ -1,9 +1,21 @@
 const express = require("express");
 const { MongoClient, ObjectId } = require("mongodb");
 const path = require("path");
+const { createAuth } = require("./auth");
+const { canAccessOutlet, taskOutletFilter } = require("./access-control");
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
+app.use("/api", (req, res, next) => {
+  if (!["POST", "PATCH", "PUT", "DELETE"].includes(req.method)) return next();
+  const origin = req.headers.origin;
+  if (origin) {
+    try { if (new URL(origin).host !== req.headers.host) return res.status(403).json({ error: "Cross-origin request blocked." }); }
+    catch { return res.status(403).json({ error: "Invalid request origin." }); }
+  }
+  if (req.headers["sec-fetch-site"] === "cross-site") return res.status(403).json({ error: "Cross-site request blocked." });
+  next();
+});
 app.use(express.static(path.join(__dirname, "public")));
 
 const PORT = process.env.PORT || 3000;
@@ -11,6 +23,9 @@ const MONGODB_URI = process.env.MONGODB_URI;
 const DB_NAME = process.env.MONGODB_DB || "ktl_daily_tasks";
 const OUTLETS = ["Ramadevi","Chunniganj","Keshav Nagar","Kannauj","Shivraj pur","Bilhaur","Unnao","Fatehpur"];
 let tasks;
+let auditLogs;
+let auth = { requireAuth: (req, res) => res.status(503).json({ error: "Authentication is unavailable until MongoDB is connected." }), requireRole: () => (req, res) => res.status(503).json({ error: "Authentication is unavailable." }) };
+
 
 function clean(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -69,7 +84,7 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok", app: "KTL Daily Tasks", database: tasks ? "connected" : "not_configured_or_disconnected" });
 });
 
-app.get("/api/tasks", async (req, res) => {
+app.get("/api/tasks", (req, res, next) => auth.requireAuth(req, res, next), async (req, res) => {
   try {
     if (!tasks) return res.status(503).json({ error: "Database is not connected. Set MONGODB_URI in deployment environment." });
     const q = clean(req.query.q);
@@ -81,12 +96,14 @@ app.get("/api/tasks", async (req, res) => {
         { vehicleNumber: { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } }
       ]
     } : {};
+    const outletScope = taskOutletFilter(req.user);
+    if (outletScope) Object.assign(filter, outletScope);
     const rows = await tasks.find(filter).sort({ createdAt: -1 }).limit(500).toArray();
     res.json(rows);
   } catch (e) { res.status(500).json({ error: "Unable to load tasks." }); }
 });
 
-app.post("/api/tasks", async (req, res) => {
+app.post("/api/tasks", (req, res, next) => auth.requireAuth(req, res, next), (req, res, next) => auth.requireRole("Admin", "Manager", "Executive")(req, res, next), async (req, res) => {
   try {
     if (!tasks) return res.status(503).json({ error: "Database is not connected. Set MONGODB_URI." });
     const customerName = clean(req.body.customerName);
@@ -108,6 +125,7 @@ app.post("/api/tasks", async (req, res) => {
     if (!customerName) return res.status(400).json({ error: "Customer name is required." });
     if (!executiveName) return res.status(400).json({ error: "Executive name is required." });
     if (!OUTLETS.includes(outlet)) return res.status(400).json({ error: "Please select a valid outlet." });
+    if (!canAccessOutlet(req.user, outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
     const now = new Date();
     const item = {
       customerName, executiveName, outlet, exShowroomPrice, taxAmount, penalty, phone, chassisNumber, engineNumber, vehicleNumber, vehicleType, taskDate,
@@ -116,17 +134,19 @@ app.post("/api/tasks", async (req, res) => {
       createdAt: now, updatedAt: now
     };
     const result = await tasks.insertOne(item);
+    try { await auditLogs.insertOne({ actorId: String(req.user._id), actorUsername: req.user.username, actorRole: req.user.role, action: "task_created", entityType: "task", entityId: String(result.insertedId), metadata: { outlet }, ip: req.ip || "", createdAt: new Date() }); } catch { console.error("Task audit log write failed: task_created"); }
     res.status(201).json({ ...item, _id: result.insertedId });
   } catch (e) { res.status(500).json({ error: "Unable to save task." }); }
 });
 
-app.patch("/api/tasks/:id", async (req, res) => {
+app.patch("/api/tasks/:id", (req, res, next) => auth.requireAuth(req, res, next), (req, res, next) => auth.requireRole("Admin", "Manager", "Executive")(req, res, next), async (req, res) => {
   try {
     if (!tasks) return res.status(503).json({ error: "Database is not connected. Set MONGODB_URI." });
     if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid task ID." });
     const taskId = new ObjectId(req.params.id);
     const existing = await tasks.findOne({ _id: taskId });
     if (!existing) return res.status(404).json({ error: "Task not found." });
+    if (!canAccessOutlet(req.user, existing.outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
     const update = {};
     for (const key of ["customerName", "executiveName", "outlet", "phone", "chassisNumber", "engineNumber", "vehicleNumber", "vehicleType"]) {
       if (typeof req.body[key] === "string") update[key] = clean(req.body[key]);
@@ -138,10 +158,12 @@ app.patch("/api/tasks/:id", async (req, res) => {
       if (["Received", "Pending"].includes(req.body[key])) update[key] = req.body[key];
     }
     if (update.outlet !== undefined && !OUTLETS.includes(update.outlet)) return res.status(400).json({ error: "Please select a valid outlet." });
+    if (update.outlet !== undefined && !canAccessOutlet(req.user, update.outlet)) return res.status(403).json({ error: "You cannot move this task to an unassigned outlet." });
     if (update.vehicleType !== undefined && !["Private", "Commercial"].includes(update.vehicleType)) return res.status(400).json({ error: "Please select Private or Commercial vehicle." });
     if (update.vehicleNumber) update.vehicleNumber = update.vehicleNumber.toUpperCase();
     update.updatedAt = new Date();
     await tasks.updateOne({ _id: taskId }, { $set: update });
+    try { await auditLogs.insertOne({ actorId: String(req.user._id), actorUsername: req.user.username, actorRole: req.user.role, action: "task_updated", entityType: "task", entityId: String(taskId), metadata: { outlet: update.outlet || existing.outlet, changedFields: Object.keys(update).filter(key => key !== "updatedAt") }, ip: req.ip || "", createdAt: new Date() }); } catch { console.error("Task audit log write failed: task_updated"); }
     let whatsapp = { sent: false, reason: "not_rc_transition" };
     if (existing.rcStatus !== "Received" && update.rcStatus === "Received") {
       try {
@@ -155,18 +177,38 @@ app.patch("/api/tasks/:id", async (req, res) => {
   } catch (e) { res.status(500).json({ error: "Unable to update task." }); }
 });
 
-app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+
+
+async function configureDatabase(db) {
+  tasks = db.collection("tasks");
+  auditLogs = db.collection("audit_logs");
+  auth = createAuth({ app, db, outlets: OUTLETS });
+  app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+  await db.collection("users").createIndex({ username: 1 }, { unique: true });
+  await db.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true });
+  await db.collection("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  await auditLogs.createIndex({ createdAt: -1 });
+  await auditLogs.createIndex({ actorId: 1, createdAt: -1 });
+  await tasks.createIndex({ createdAt: -1 });
+  return app;
+}
 
 async function start() {
+  let client = null;
   if (MONGODB_URI) {
-    const client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
+    client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
     await client.connect();
-    tasks = client.db(DB_NAME).collection("tasks");
-    await tasks.createIndex({ createdAt: -1 });
+    await configureDatabase(client.db(DB_NAME));
     console.log("MongoDB connected");
   } else {
     console.warn("MONGODB_URI is not set; API will report database unavailable.");
   }
-  app.listen(PORT, "0.0.0.0", () => console.log(`KTL Daily Tasks listening on ${PORT}`));
+  const server = app.listen(PORT, "0.0.0.0", () => console.log(`KTL Daily Tasks listening on ${PORT}`));
+  return { server, client };
 }
-start().catch(err => { console.error("Startup failed:", err.message); process.exit(1); });
+
+if (require.main === module) {
+  start().catch(err => { console.error("Startup failed:", err.message); process.exit(1); });
+}
+
+module.exports = { app, configureDatabase, OUTLETS };
