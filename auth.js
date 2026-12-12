@@ -1,5 +1,7 @@
 const crypto = require("node:crypto");
 const { ObjectId } = require("mongodb");
+const { normalizeAssignedOutlets } = require("./outlet-compatibility");
+const { hasAccountFullAccess } = require("./account-access");
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const COOKIE_NAME = "ktl_session";
@@ -12,6 +14,8 @@ const validUsername = value => /^[a-z0-9._-]{3,40}$/.test(value);
 const validPassword = value => typeof value === "string" && value.length >= 12 && value.length <= 128;
 const publicUser = user => ({
   id: String(user._id), username: user.username, role: user.role,
+  departmentId: user.departmentId ? String(user.departmentId) : null,
+  designation: user.designation || null,
   outlets: Array.isArray(user.outlets) ? user.outlets : [], active: user.active !== false
 });
 
@@ -140,6 +144,14 @@ function createAuth({ app, db, outlets }) {
       next();
     };
   }
+  async function requireAccountFullAccess(req, res, next) {
+    try {
+      const accountDepartment = await db.collection("departments").findOne({ code: "ACCOUNT", active: true });
+      if (!accountDepartment) return res.status(503).json({ error: "Account department access policy is not configured." });
+      if (!hasAccountFullAccess(req.user, accountDepartment._id)) return res.status(403).json({ error: "Full Account department access is restricted to a CA assigned to Account or the MD." });
+      next();
+    } catch { res.status(500).json({ error: "Unable to verify Account department access." }); }
+  }
 
   app.get("/api/audit-logs", requireAuth, requireRole("Admin"), async (req, res) => {
     try {
@@ -164,13 +176,19 @@ function createAuth({ app, db, outlets }) {
       if (!validUsername(username)) return res.status(400).json({ error: "Username must be 3–40 characters." });
       if (!validPassword(password)) return res.status(400).json({ error: "Password must be 12–128 characters." });
       if (!ROLES.includes(role) || role === "Admin") return res.status(400).json({ error: "New employee role must be Manager, Executive or Auditor." });
-      if (!Array.isArray(assigned) || assigned.some(name => !outlets.includes(name)) || new Set(assigned).size !== assigned.length) return res.status(400).json({ error: "Choose valid, non-duplicate assigned outlets." });
-      if (role !== "Admin" && assigned.length === 0) return res.status(400).json({ error: "Assign at least one outlet." });
+      const departmentId = ObjectId.isValid(req.body.departmentId) ? new ObjectId(req.body.departmentId) : null;
+      const designation = typeof req.body.designation === "string" ? req.body.designation.trim() : "";
+      if (!departmentId || !designation || designation.length > 80) return res.status(400).json({ error: "Assign exactly one valid department and a designation." });
+      const department = await db.collection("departments").findOne({ _id: departmentId, active: true });
+      if (!department) return res.status(400).json({ error: "Choose an active department." });
+      const normalizedAssigned = await normalizeAssignedOutlets(db, assigned, outlets);
+      if (!normalizedAssigned) return res.status(400).json({ error: "Choose active, valid, non-duplicate assigned outlets." });
+      if (role !== "Admin" && normalizedAssigned.length === 0) return res.status(400).json({ error: "Assign at least one outlet." });
       const salt = crypto.randomBytes(16);
       const passwordHash = await scrypt(password, salt);
-      const record = { username, passwordHash: passwordHash.toString("hex"), salt: salt.toString("hex"), role, outlets: assigned, active: true, createdAt: new Date(), updatedAt: new Date() };
+      const record = { username, passwordHash: passwordHash.toString("hex"), salt: salt.toString("hex"), role, departmentId, designation, outlets: normalizedAssigned, active: true, createdAt: new Date(), updatedAt: new Date() };
       const result = await users.insertOne(record);
-      await recordAudit(req.user, "employee_created", "user", result.insertedId, { username, role, outlets: assigned });
+      await recordAudit(req.user, "employee_created", "user", result.insertedId, { username, role, outlets: normalizedAssigned });
       res.status(201).json({ user: publicUser({ ...record, _id: result.insertedId }) });
     } catch (err) {
       if (err && err.code === 11000) return res.status(409).json({ error: "Username is already in use." });
@@ -191,14 +209,26 @@ function createAuth({ app, db, outlets }) {
       }
       if (String(req.user._id) === String(target._id) && (req.body.active === false || (req.body.role && req.body.role !== "Admin"))) return res.status(400).json({ error: "You cannot disable or demote your own administrator account." });
       const update = {};
+      if (req.body.departmentId !== undefined) {
+        if (!ObjectId.isValid(req.body.departmentId)) return res.status(400).json({ error: "Invalid department ID." });
+        const departmentId = new ObjectId(req.body.departmentId);
+        const department = await db.collection("departments").findOne({ _id: departmentId, active: true });
+        if (!department) return res.status(400).json({ error: "Choose an active department." });
+        update.departmentId = departmentId;
+      }
+      if (req.body.designation !== undefined) {
+        if (typeof req.body.designation !== "string" || !req.body.designation.trim() || req.body.designation.trim().length > 80) return res.status(400).json({ error: "Designation must be a non-empty string up to 80 characters." });
+        update.designation = req.body.designation.trim();
+      }
       if (req.body.role !== undefined) {
         if (!ROLES.includes(req.body.role)) return res.status(400).json({ error: "Invalid role." });
         update.role = req.body.role;
       }
       if (req.body.outlets !== undefined) {
-        if (!Array.isArray(req.body.outlets) || req.body.outlets.some(name => !outlets.includes(name)) || new Set(req.body.outlets).size !== req.body.outlets.length) return res.status(400).json({ error: "Choose valid, non-duplicate assigned outlets." });
-        if ((update.role || target.role) !== "Admin" && req.body.outlets.length === 0) return res.status(400).json({ error: "Assign at least one outlet." });
-        update.outlets = req.body.outlets;
+        const normalizedAssigned = await normalizeAssignedOutlets(db, req.body.outlets, outlets);
+        if (!normalizedAssigned) return res.status(400).json({ error: "Choose active, valid, non-duplicate assigned outlets." });
+        if ((update.role || target.role) !== "Admin" && normalizedAssigned.length === 0) return res.status(400).json({ error: "Assign at least one outlet." });
+        update.outlets = normalizedAssigned;
       }
       if (req.body.active !== undefined) {
         if (typeof req.body.active !== "boolean") return res.status(400).json({ error: "Active must be true or false." });
@@ -221,6 +251,6 @@ function createAuth({ app, db, outlets }) {
     } catch { res.status(500).json({ error: "Unable to update employee account." }); }
   });
 
-  return { requireAuth, requireRole };
+  return { requireAuth, requireRole, requireAccountFullAccess };
 }
 module.exports = { createAuth, ROLES };

@@ -1,9 +1,9 @@
 name: KTL Daily Tasks CI
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main, security/ktl-authentication-and-access-control-plan]
+  push:
+    branches: [main, security/ktl-authentication-and-access-control-plan, feature/ktl-shared-customer-api]
 permissions:
   contents: read
 jobs:

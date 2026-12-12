@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check auth.js && node --check access-control.js && node scripts/check-inline-js.js && node --test && bash -n scripts/backup-restore.sh"
+    "check": "node --check server.js && node --check auth.js && node --check account-access.js && node --check access-control.js && node --check customer-api.js && node --check outlets-api.js && node --check outlet-compatibility.js && node --check departments-api.js && node scripts/check-inline-js.js && node --test && bash -n scripts/backup-restore.sh"
   },
   "engines": {
     "node": ">=18"

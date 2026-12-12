@@ -2,7 +2,10 @@ const express = require("express");
 const { MongoClient, ObjectId } = require("mongodb");
 const path = require("path");
 const { createAuth } = require("./auth");
-const { canAccessOutlet, taskOutletFilter } = require("./access-control");
+const { resolveOutletInput, hasOutletAccess, outletScopeFilter } = require("./outlet-compatibility");
+const { registerCustomerRoutes } = require("./customer-api");
+const { registerOutletRoutes } = require("./outlets-api");
+const { registerDepartmentRoutes } = require("./departments-api");
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
@@ -96,7 +99,7 @@ app.get("/api/tasks", (req, res, next) => auth.requireAuth(req, res, next), asyn
         { vehicleNumber: { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } }
       ]
     } : {};
-    const outletScope = taskOutletFilter(req.user);
+    const outletScope = await outletScopeFilter(db, req.user, OUTLETS);
     if (outletScope) Object.assign(filter, outletScope);
     const rows = await tasks.find(filter).sort({ createdAt: -1 }).limit(500).toArray();
     res.json(rows);
@@ -108,7 +111,7 @@ app.post("/api/tasks", (req, res, next) => auth.requireAuth(req, res, next), (re
     if (!tasks) return res.status(503).json({ error: "Database is not connected. Set MONGODB_URI." });
     const customerName = clean(req.body.customerName);
     const executiveName = clean(req.body.executiveName);
-    const outlet = clean(req.body.outlet);
+    let outlet = clean(req.body.outlet);
     const phone = clean(req.body.phone);
     const chassisNumber = clean(req.body.chassisNumber);
     const engineNumber = clean(req.body.engineNumber);
@@ -124,8 +127,11 @@ app.post("/api/tasks", (req, res, next) => auth.requireAuth(req, res, next), (re
     const taskDate = taskDateInput && /^\d{4}-\d{2}-\d{2}$/.test(taskDateInput) ? new Date(taskDateInput + "T00:00:00.000Z") : new Date();
     if (!customerName) return res.status(400).json({ error: "Customer name is required." });
     if (!executiveName) return res.status(400).json({ error: "Executive name is required." });
-    if (!OUTLETS.includes(outlet)) return res.status(400).json({ error: "Please select a valid outlet." });
-    if (!canAccessOutlet(req.user, outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
+    const outletRecord = await resolveOutletInput(db, outlet, OUTLETS);
+    if (!outletRecord) return res.status(400).json({ error: "Please select an active, valid outlet." });
+    if (outletRecord.supportedDivisions.length && !outletRecord.supportedDivisions.includes("RTO")) return res.status(400).json({ error: "This outlet is not configured for the RTO division." });
+    if (!hasOutletAccess(req.user, outletRecord, outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
+    outlet = outletRecord.name;
     const now = new Date();
     const item = {
       customerName, executiveName, outlet, exShowroomPrice, taxAmount, penalty, phone, chassisNumber, engineNumber, vehicleNumber, vehicleType, taskDate,
@@ -146,7 +152,8 @@ app.patch("/api/tasks/:id", (req, res, next) => auth.requireAuth(req, res, next)
     const taskId = new ObjectId(req.params.id);
     const existing = await tasks.findOne({ _id: taskId });
     if (!existing) return res.status(404).json({ error: "Task not found." });
-    if (!canAccessOutlet(req.user, existing.outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
+    const existingOutlet = await resolveOutletInput(db, existing.outlet, OUTLETS, { allowInactive: true });
+    if (!hasOutletAccess(req.user, existingOutlet, existing.outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
     const update = {};
     for (const key of ["customerName", "executiveName", "outlet", "phone", "chassisNumber", "engineNumber", "vehicleNumber", "vehicleType"]) {
       if (typeof req.body[key] === "string") update[key] = clean(req.body[key]);
@@ -157,8 +164,13 @@ app.patch("/api/tasks/:id", (req, res, next) => auth.requireAuth(req, res, next)
     for (const key of ["numberPlateStatus", "rcStatus"]) {
       if (["Received", "Pending"].includes(req.body[key])) update[key] = req.body[key];
     }
-    if (update.outlet !== undefined && !OUTLETS.includes(update.outlet)) return res.status(400).json({ error: "Please select a valid outlet." });
-    if (update.outlet !== undefined && !canAccessOutlet(req.user, update.outlet)) return res.status(403).json({ error: "You cannot move this task to an unassigned outlet." });
+    if (update.outlet !== undefined) {
+      const destination = await resolveOutletInput(db, update.outlet, OUTLETS);
+      if (!destination) return res.status(400).json({ error: "Please select an active, valid outlet." });
+      if (destination.supportedDivisions.length && !destination.supportedDivisions.includes("RTO")) return res.status(400).json({ error: "This outlet is not configured for the RTO division." });
+      if (!hasOutletAccess(req.user, destination, update.outlet)) return res.status(403).json({ error: "You cannot move this task to an unassigned outlet." });
+      update.outlet = destination.name;
+    }
     if (update.vehicleType !== undefined && !["Private", "Commercial"].includes(update.vehicleType)) return res.status(400).json({ error: "Please select Private or Commercial vehicle." });
     if (update.vehicleNumber) update.vehicleNumber = update.vehicleNumber.toUpperCase();
     update.updatedAt = new Date();
@@ -183,6 +195,9 @@ async function configureDatabase(db) {
   tasks = db.collection("tasks");
   auditLogs = db.collection("audit_logs");
   auth = createAuth({ app, db, outlets: OUTLETS });
+  registerCustomerRoutes({ app, db, auth, outlets: OUTLETS });
+  registerOutletRoutes({ app, db, auth });
+  registerDepartmentRoutes({ app, db, auth });
   app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
   await db.collection("users").createIndex({ username: 1 }, { unique: true });
   await db.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true });
@@ -190,6 +205,13 @@ async function configureDatabase(db) {
   await auditLogs.createIndex({ createdAt: -1 });
   await auditLogs.createIndex({ actorId: 1, createdAt: -1 });
   await tasks.createIndex({ createdAt: -1 });
+  await db.collection("outlets").createIndex({ codeNormalized: 1 }, { unique: true });
+  await db.collection("outlets").createIndex({ nameNormalized: 1 }, { unique: true });
+  await db.collection("departments").createIndex({ codeNormalized: 1 }, { unique: true });
+  await db.collection("departments").createIndex({ nameNormalized: 1 }, { unique: true });
+  await db.collection("outlet_departments").createIndex({ outletId: 1 }, { unique: true });
+  await db.collection("customers").createIndex({ outlet: 1, createdAt: -1 });
+  await db.collection("customers").createIndex({ division: 1, status: 1, createdAt: -1 });
   return app;
 }
 

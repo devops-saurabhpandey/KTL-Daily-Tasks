@@ -18,6 +18,7 @@ test("MongoDB-backed authentication lifecycle and access enforcement", { skip: !
   try {
     await client.connect();
     const db = client.db(dbName);
+    const accountDepartment = await db.collection("departments").insertOne({ code: "ACCOUNT", name: "Account", codeNormalized: "account", nameNormalized: "account", active: true });
     await db.collection("users").createIndex({ username: 1 }, { unique: true });
     await db.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true });
     await db.collection("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
@@ -26,6 +27,7 @@ test("MongoDB-backed authentication lifecycle and access enforcement", { skip: !
     const auth = createAuth({ app, db, outlets: ["Ramadevi", "Chunniganj"] });
     app.get("/protected", auth.requireAuth, (req, res) => res.json({ username: req.user.username, role: req.user.role }));
     app.get("/admin-only", auth.requireAuth, auth.requireRole("Admin"), (req, res) => res.json({ ok: true }));
+    app.get("/account-full-access", auth.requireAuth, auth.requireAccountFullAccess, (req, res) => res.json({ ok: true }));
     server = await new Promise(resolve => {
       const instance = app.listen(0, "127.0.0.1", () => resolve(instance));
     });
@@ -58,15 +60,38 @@ test("MongoDB-backed authentication lifecycle and access enforcement", { skip: !
       assert.match(login.cookie, /SameSite=Strict/i);
       adminCookie = cookieValue(login.cookie);
       assert.equal((await call("/protected", {}, adminCookie)).body.role, "Admin");
+      assert.equal((await call("/account-full-access", {}, adminCookie)).status, 403);
     });
 
     await t.test("Admin can create an outlet-scoped employee without exposing password fields", async () => {
-      const created = await call("/api/users", { method: "POST", body: JSON.stringify({ username: "integration-manager", password: "integration-manager-password", role: "Manager", outlets: ["Ramadevi"] }) }, adminCookie);
+      const created = await call("/api/users", { method: "POST", body: JSON.stringify({ username: "integration-manager", password: "integration-manager-password", role: "Manager", departmentId: String(accountDepartment.insertedId), designation: "Accountant", outlets: ["Ramadevi"] }) }, adminCookie);
       assert.equal(created.status, 201);
       assert.equal(created.body.user.role, "Manager");
       assert.equal("passwordHash" in created.body.user, false);
       const stored = await db.collection("users").findOne({ username: "integration-manager" });
       employeeId = stored._id;
+      assert.equal(stored.departmentId.toString(), String(accountDepartment.insertedId));
+      assert.equal(stored.designation, "Accountant");
+      assert.equal((await call("/account-full-access", {}, adminCookie)).status, 403);
+    });
+
+    await t.test("CA designation and Account department grant full access without a separate verification workflow", async () => {
+      const ca = await call("/api/users", { method: "POST", body: JSON.stringify({ username: "integration-ca", password: "integration-ca-password", role: "Manager", departmentId: String(accountDepartment.insertedId), designation: "CA", outlets: ["Ramadevi"] }) }, adminCookie);
+      assert.equal(ca.status, 201);
+      const caId = ca.body.user.id;
+      assert.equal(ca.body.user.designation, "CA");
+      assert.equal("caVerificationStatus" in ca.body.user, false);
+      const caLogin = await call("/api/auth/login", { method: "POST", body: JSON.stringify({ username: "integration-ca", password: "integration-ca-password" }) });
+      const caCookie = cookieValue(caLogin.cookie);
+      assert.equal((await call("/account-full-access", {}, caCookie)).status, 200);
+      assert.equal((await call("/api/users/" + caId + "/ca-verification", { method: "POST", body: JSON.stringify({ status: "verified" }) }, adminCookie)).status, 404);
+      const md = await call("/api/users", { method: "POST", body: JSON.stringify({ username: "integration-md", password: "integration-md-password", role: "Auditor", departmentId: String(accountDepartment.insertedId), designation: "MD", outlets: ["Ramadevi"] }) }, adminCookie);
+      assert.equal(md.status, 201);
+      const mdLogin = await call("/api/auth/login", { method: "POST", body: JSON.stringify({ username: "integration-md", password: "integration-md-password" }) });
+      assert.equal((await call("/account-full-access", {}, cookieValue(mdLogin.cookie))).status, 200);
+      const storedCa = await db.collection("users").findOne({ username: "integration-ca" });
+      assert.equal(storedCa.designation, "CA");
+      assert.equal("caVerification" in storedCa, false);
     });
 
     await t.test("Manager cannot access Admin-only routes", async () => {
