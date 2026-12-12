@@ -14,7 +14,7 @@ This runs the app and MongoDB on a computer you control. It does not require Ren
 4. Run `docker compose up -d --build`.
 5. Open `http://localhost:3000` on the server and complete the first Admin setup using the bootstrap secret.
 6. Remove `KTL_BOOTSTRAP_SECRET` from `.env` after setup, then run `docker compose up -d` to restart without the bootstrap secret.
-7. On another device on the same Wi-Fi, open `http://SERVER-LAN-IP:3000` only after the remaining security release gates are complete.
+7. By default, the app listens only on the server's localhost. Do not expose it to the LAN or internet until the remaining security release gates are complete. After validation, change the Compose port mapping to `3000:3000` only if LAN access is required, and restrict access with the host firewall.
 
 ## Check and stop
 - Status: `docker compose ps`
