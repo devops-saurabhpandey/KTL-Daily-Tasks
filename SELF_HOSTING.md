@@ -10,10 +10,11 @@ This runs the app and MongoDB on a computer you control. It does not require Ren
 ## Start
 1. Install Docker.
 2. Download/clone this repository on the server computer.
-3. In the project folder, run:
-   `docker compose up -d --build`
-4. On the server computer open `http://localhost:3000`.
-5. On another device on the same Wi-Fi, open `http://SERVER-LAN-IP:3000` (replace with the computer's local IP).
+3. In the project folder, copy `.env.example` to `.env` and set `KTL_BOOTSTRAP_SECRET` to a private random value of at least 32 characters. Keep `.env` off GitHub.
+4. Run `docker compose up -d --build`.
+5. Open `http://localhost:3000` on the server and complete the first Admin setup using the bootstrap secret.
+6. Remove `KTL_BOOTSTRAP_SECRET` from `.env` after setup, then run `docker compose up -d` to restart without the bootstrap secret.
+7. On another device on the same Wi-Fi, open `http://SERVER-LAN-IP:3000` only after the remaining security release gates are complete.
 
 ## Check and stop
 - Status: `docker compose ps`
