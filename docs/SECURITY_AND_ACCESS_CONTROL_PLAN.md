@@ -86,3 +86,15 @@ Do not call this production-ready until all of the following are true:
 - Public hosting or DNS changes.
 - Automatic WhatsApp messaging without explicit customer consent and approved templates.
 - Payroll, accounting, inventory, or unrelated modules; these should be separately scoped after the core system is secured.
+
+## Implementation progress — authentication foundation
+
+Implemented on the existing security branch (not merged or deployed):
+
+- One-time first-admin bootstrap requires a privately configured `KTL_BOOTSTRAP_SECRET` of at least 32 characters and a 12–128 character password. The first-admin record uses a fixed singleton ID to prevent a second bootstrap administrator.
+- Passwords are stored as salted scrypt hashes; plaintext passwords are not stored.
+- Login creates a random opaque session token; MongoDB stores only its SHA-256 hash. Session cookies are HttpOnly, SameSite=Strict, and Secure in production; sessions expire after eight hours and are removed by a TTL index.
+- Task list/create/update APIs now require an authenticated session. Login/logout and session-status UI are included.
+- Docker image now copies the authentication module. A GitHub Actions syntax-check workflow was added.
+
+Not yet implemented or verified: employee account administration, role permissions, outlet-level authorization, comprehensive automated security/integration tests, production HTTPS/reverse-proxy configuration, operational backup/restore, and deployment. This is an authentication foundation only—not production-ready. Keep the service private and do not enter real customer data until remaining release gates are complete.
