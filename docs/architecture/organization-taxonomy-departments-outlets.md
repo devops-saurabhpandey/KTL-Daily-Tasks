@@ -44,6 +44,7 @@ Existing business segments such as Arena, Nexa, Commercial and other operational
 - Department Head and GM can view only their assigned department. AVP, Director and MD can view all departments, subject to outlet, record-level and action permissions.
 - Purpose-limited exceptions do not change department membership: HR may read only the minimum Sales data needed for employee incentive calculation/verification through a dedicated read-only permission. It does not grant HR unrestricted Sales or customer-data access, and the access must be outlet-scoped where applicable and audit-logged.
 - Organisational designation is separate from login/security role; senior designation does not automatically grant write or approval permissions.
+- **Account department exception:** Full Account-department access is limited to a verified Chartered Accountant (`CA`) assigned to Account and the Managing Director (`MD`) only. No Admin/security role or other designation automatically grants it. Other Account employees receive least-privilege task permissions. Full access remains auditable and does not override statutory controls or segregation-of-duties approvals.
 - An employee may be assigned to one or more outlets.
 - A department can operate at multiple outlets.
 - An outlet can host multiple departments.
