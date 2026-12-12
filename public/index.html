@@ -82,11 +82,11 @@ async function loadAdminPanel(user){
   let panel=$("adminPanel");
   if(!panel){panel=document.createElement("section");panel.id="adminPanel";panel.className="panel";panel.style.marginTop="16px";$("authPanel").after(panel)}
   panel.hidden=false;
-  panel.innerHTML='<h2>Employee Accounts & Permissions</h2><p class="muted">Create employee logins and assign roles and outlets. Admin has access to every outlet; other roles are restricted to assigned outlets.</p><form id="employeeForm"><div class="grid"><div><label>Username *</label><input id="newUsername" minlength="3" maxlength="40" required></div><div><label>Temporary Password * (12+ characters)</label><input id="newPassword" type="password" minlength="12" maxlength="128" required></div><div><label>Role *</label><select id="newRole"><option>Manager</option><option>Executive</option><option>Auditor</option></select></div><div><label>Assigned Outlets *</label><select id="newOutlets" multiple size="4" required>'+OUTLET_NAMES.map(x=>'<option>'+esc(x)+'</option>').join("")+'</select><small class="muted">Select one or more outlets.</small></div></div><div class="actions"><button type="submit">Create Employee</button></div><div id="employeeMessage" role="status"></div></form><div id="employeeList" style="margin-top:16px">Loading employee accounts…</div><h3 style="margin-top:22px">Recent Audit History</h3><div id="auditLogList" class="muted">Loading audit history…</div>';
+  panel.innerHTML='<h2>Employee Accounts & Permissions</h2><p class="muted">Create employee logins and assign roles and outlets. Admin has access to every outlet; other roles are restricted to assigned outlets.</p><form id="employeeForm"><div class="grid"><div><label>Username *</label><input id="newUsername" minlength="3" maxlength="40" required></div><div><label>Temporary Password * (12+ characters)</label><input id="newPassword" type="password" minlength="12" maxlength="128" required></div><div><label>Role *</label><select id="newRole"><option>Manager</option><option>Executive</option><option>Auditor</option></select></div><div><label>Assigned Outlets *</label><select id="newOutlets" multiple size="4" required>'+OUTLET_NAMES.map(x=>'<option>'+esc(x)+'</option>').join("")+'</select><small class="muted">Select one or more outlets.</small></div></div><div class="actions"><button type="submit">Create Employee</button></div><div id="employeeMessage" role="status"></div></form><div id="employeeList" style="margin-top:16px">Loading employee accounts…</div><div class="actions"><button type="button" class="secondary" onclick="loadAuditLogs()">Refresh Audit History</button></div><h3 style="margin-top:22px">Recent Audit History</h3><div id="auditLogList" class="muted">Loading audit history…</div>';
   $("employeeForm").addEventListener("submit",async e=>{
     e.preventDefault();const outlets=[...$("newOutlets").selectedOptions].map(o=>o.value);
     $("employeeMessage").textContent="Creating account…";
-    try{await api("/api/users",{method:"POST",body:JSON.stringify({username:$("newUsername").value,password:$("newPassword").value,role:$("newRole").value,outlets})});$("employeeForm").reset();$("employeeMessage").textContent="Employee account created.";$("employeeMessage").className="ok";await refreshEmployeeList()}
+    try{await api("/api/users",{method:"POST",body:JSON.stringify({username:$("newUsername").value,password:$("newPassword").value,role:$("newRole").value,outlets})});$("employeeForm").reset();$("employeeMessage").textContent="Employee account created.";$("employeeMessage").className="ok";await refreshEmployeeList();await loadAuditLogs()}
     catch(err){$("employeeMessage").textContent=err.message;$("employeeMessage").className="error"}
   });
   await refreshEmployeeList();
@@ -106,7 +106,7 @@ async function refreshEmployeeList(){
 window.saveEmployee=async id=>{
   const role=$("role-"+id).value,outlets=[...$("outlets-"+id).selectedOptions].map(o=>o.value),active=$("active-"+id).value==="true",password=$("password-"+id).value;
   const body={role,outlets,active};if(password)body.password=password;
-  try{await api("/api/users/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify(body)});$("password-"+id).value="";await refreshEmployeeList();alert("Employee permissions updated.")}
+  try{await api("/api/users/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify(body)});$("password-"+id).value="";await refreshEmployeeList();await loadAuditLogs();alert("Employee permissions updated.")}
   catch(e){alert(e.message)}
 };
 
