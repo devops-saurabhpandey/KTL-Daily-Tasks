@@ -210,7 +210,7 @@ function createAuth({ app, db, outlets }) {
       if (!["verified", "revoked"].includes(status)) return res.status(400).json({ error: "Status must be verified or revoked." });
       const certificateReference = typeof req.body.certificateReference === "string" ? req.body.certificateReference.trim() : "";
       const reason = typeof req.body.reason === "string" ? req.body.reason.trim() : "";
-      if (certificateReference.length > 120 || reason.length > 300 || (status === "revoked" && !reason)) return res.status(400).json({ error: "Provide a valid certificate reference; a reason is required when revoking verification." });
+      if (certificateReference.length > 120 || reason.length > 300 || (status === "verified" && !certificateReference) || (status === "revoked" && !reason)) return res.status(400).json({ error: "A certificate reference is required for verification; a reason is required when revoking verification." });
       const caVerification = {
         status, verifiedBy: String(req.user._id), verifiedAt: new Date(),
         certificateReference: status === "verified" ? certificateReference : "",
