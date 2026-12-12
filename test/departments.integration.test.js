@@ -46,13 +46,14 @@ test("department master and outlet-department mapping enforce access and version
     const adminCookie = cookieValue(adminLogin.cookie);
     assert.equal(adminLogin.status, 200);
 
+    const employeeDepartment = await db.collection("departments").insertOne({ code: "TESTDEPT", name: "Test Department", codeNormalized: "testdept", nameNormalized: "test department", active: true });
     const outletResult = await db.collection("outlets").insertOne({
       code: "KAN-DEPT", name: "KTL Department Test Outlet", aliases: ["Dept Outlet Alias"],
       active: true, codeNormalized: "kan-dept", nameNormalized: "ktl department test outlet"
     });
     // Create the employee with a real password through the Admin-only account API.
     const createdEmployee = await call("/api/users", { method: "POST", body: JSON.stringify({
-      username: "dept-exec", password: "department-exec-password-123", role: "Executive", outlets: ["Dept Outlet Alias"]
+      username: "dept-exec", password: "department-exec-password-123", role: "Executive", departmentId: String(employeeDepartment.insertedId), designation: "Executive", outlets: ["Dept Outlet Alias"]
     }) }, adminCookie);
     assert.equal(createdEmployee.status, 201);
     const execLogin = await call("/api/auth/login", { method: "POST", body: JSON.stringify({
