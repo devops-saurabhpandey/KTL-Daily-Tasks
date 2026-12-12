@@ -2,6 +2,7 @@ const express = require("express");
 const { MongoClient, ObjectId } = require("mongodb");
 const path = require("path");
 const { createAuth } = require("./auth");
+const { canAccessOutlet, taskOutletFilter } = require("./access-control");
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
@@ -23,7 +24,7 @@ const DB_NAME = process.env.MONGODB_DB || "ktl_daily_tasks";
 const OUTLETS = ["Ramadevi","Chunniganj","Keshav Nagar","Kannauj","Shivraj pur","Bilhaur","Unnao","Fatehpur"];
 let tasks;
 let auth = { requireAuth: (req, res) => res.status(503).json({ error: "Authentication is unavailable until MongoDB is connected." }), requireRole: () => (req, res) => res.status(503).json({ error: "Authentication is unavailable." }) };
-const canAccessOutlet = (user, outlet) => user.role === "Admin" || (Array.isArray(user.outlets) && user.outlets.includes(outlet));
+
 
 function clean(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -94,7 +95,8 @@ app.get("/api/tasks", (req, res, next) => auth.requireAuth(req, res, next), asyn
         { vehicleNumber: { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } }
       ]
     } : {};
-    if (req.user.role !== "Admin") filter.outlet = { $in: Array.isArray(req.user.outlets) ? req.user.outlets : [] };
+    const outletScope = taskOutletFilter(req.user);
+    if (outletScope) Object.assign(filter, outletScope);
     const rows = await tasks.find(filter).sort({ createdAt: -1 }).limit(500).toArray();
     res.json(rows);
   } catch (e) { res.status(500).json({ error: "Unable to load tasks." }); }
