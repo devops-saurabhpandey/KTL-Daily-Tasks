@@ -72,32 +72,26 @@ test("MongoDB-backed authentication lifecycle and access enforcement", { skip: !
       employeeId = stored._id;
       assert.equal(stored.departmentId.toString(), String(accountDepartment.insertedId));
       assert.equal(stored.designation, "Accountant");
-      assert.equal(stored.caVerification.status, "not_verified");
       assert.equal((await call("/account-full-access", {}, adminCookie)).status, 403);
     });
 
-    await t.test("CA verification is Admin-only, explicit and audited", async () => {
+    await t.test("CA designation and Account department grant full access without a separate verification workflow", async () => {
       const ca = await call("/api/users", { method: "POST", body: JSON.stringify({ username: "integration-ca", password: "integration-ca-password", role: "Manager", departmentId: String(accountDepartment.insertedId), designation: "CA", outlets: ["Ramadevi"] }) }, adminCookie);
       assert.equal(ca.status, 201);
       const caId = ca.body.user.id;
+      assert.equal(ca.body.user.designation, "CA");
+      assert.equal("caVerificationStatus" in ca.body.user, false);
       const caLogin = await call("/api/auth/login", { method: "POST", body: JSON.stringify({ username: "integration-ca", password: "integration-ca-password" }) });
       const caCookie = cookieValue(caLogin.cookie);
-      assert.equal((await call("/account-full-access", {}, caCookie)).status, 403);
-      const denied = await call("/api/users/" + caId + "/ca-verification", { method: "POST", body: JSON.stringify({ status: "verified", certificateReference: "CA-CERT-REVIEWED" }) });
-      assert.equal(denied.status, 401);
-      const verified = await call("/api/users/" + caId + "/ca-verification", { method: "POST", body: JSON.stringify({ status: "verified", certificateReference: "CA-CERT-REVIEWED" }) }, adminCookie);
-      assert.equal(verified.status, 200);
-      assert.equal(verified.body.user.caVerificationStatus, "verified");
       assert.equal((await call("/account-full-access", {}, caCookie)).status, 200);
+      assert.equal((await call("/api/users/" + caId + "/ca-verification", { method: "POST", body: JSON.stringify({ status: "verified" }) }, adminCookie)).status, 404);
       const md = await call("/api/users", { method: "POST", body: JSON.stringify({ username: "integration-md", password: "integration-md-password", role: "Auditor", departmentId: String(accountDepartment.insertedId), designation: "MD", outlets: ["Ramadevi"] }) }, adminCookie);
       assert.equal(md.status, 201);
       const mdLogin = await call("/api/auth/login", { method: "POST", body: JSON.stringify({ username: "integration-md", password: "integration-md-password" }) });
       assert.equal((await call("/account-full-access", {}, cookieValue(mdLogin.cookie))).status, 200);
       const storedCa = await db.collection("users").findOne({ username: "integration-ca" });
-      assert.equal(storedCa.caVerification.verifiedBy, "initial-admin");
-      assert.equal((await db.collection("audit_logs").findOne({ action: "ca_qualification_verified" })).entityId, caId);
-      const bad = await call("/api/users/" + caId + "/ca-verification", { method: "POST", body: JSON.stringify({ status: "verified", certificateReference: "X".repeat(121) }) }, adminCookie);
-      assert.equal(bad.status, 400);
+      assert.equal(storedCa.designation, "CA");
+      assert.equal("caVerification" in storedCa, false);
     });
 
     await t.test("Manager cannot access Admin-only routes", async () => {
