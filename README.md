@@ -20,3 +20,6 @@ Use the existing Docker Compose setup described in [SELF_HOSTING.md](SELF_HOSTIN
 
 ### First-time Admin setup
 Set a private `KTL_BOOTSTRAP_SECRET` value of at least 32 random characters in the server environment before opening the app for the first time. Use it once in the initial Admin setup screen, then remove the secret from the running environment. Never commit the real secret. Employee accounts are created later by an authenticated Admin.
+
+## Backup and restore
+See [SELF_HOSTING.md](SELF_HOSTING.md#encrypted-mongodb-backup-and-restore) for encrypted MongoDB backup and a non-destructive restore drill into a separate empty database. Keep backup files and passphrases outside GitHub and store them separately.
