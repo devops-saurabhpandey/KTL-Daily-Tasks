@@ -1,6 +1,6 @@
 # KTL Department Master and Employee Assignment — API Design
 
-**Status:** Department Master and versioned Outlet–Department API are implemented on the Draft PR branch. No department records are seeded and no employee accounts are changed. Employee department assignment remains design-only pending KTL's cardinality and permission policy decision.
+**Status:** Department Master and versioned Outlet–Department API are implemented on the Draft PR branch. KTL has confirmed one department per employee and designation-based department visibility. This document records the approved policy; employee assignment and authorization enforcement remain unimplemented until the API and route-level tests are completed. No department records are seeded and no employee accounts are changed.
 
 ## 1. Current code audit
 
@@ -30,15 +30,29 @@ Codes are proposed identifiers for review, not created records. A department rec
 
 Keep security role separate from department membership and outlet assignment.
 
-Proposed additive employee fields:
-- `departmentIds`: array of stable Department ObjectIds.
+Approved employee fields and cardinality:
+- `departmentId`: one stable Department ObjectId per employee; never an array. An employee can belong to only one department.
+- `designation`: a separate organisational designation, not a login/security role. Initial approved visibility designations are Department Head, GM, AVP, Director and MD.
 - `outletIds`: array of stable Outlet ObjectIds once Outlet Master reconciliation is complete.
 - Legacy `outlets`: preserve during compatibility; do not rewrite existing assignments automatically.
-- `role`: retain current security role and existing authorization meaning.
+- `role`: retain current login/security role and its existing authorization meaning (Admin, Manager, Executive, Auditor). Do not infer designation from role.
 
-Initially, require one primary department per employee unless KTL explicitly approves multi-department membership. The schema may retain an array for future authorised multi-department assignments, but API validation must enforce the approved cardinality policy. Admin accounts may be exempt from operational outlet assignment; this does not grant unrestricted access to customer data unless each endpoint explicitly enforces that rule.
+Approved department visibility policy:
 
-Department membership does not itself grant access to every record in that department. Every endpoint must independently check role, department membership, outlet assignment, record ownership/assignment, and any business-segment restrictions applicable to the operation.
+| Designation | Department visibility |
+|---|---|
+| Employee / Executive / Manager (department-scoped staff) | Only their one assigned department |
+| Department Head | Only their one assigned department |
+| GM | Only their one assigned department |
+| AVP | All departments |
+| Director | All departments |
+| MD | All departments |
+
+Department-wide visibility is not an automatic bypass of outlet scope, record-level permissions, sensitive-field restrictions, or action permissions. AVP, Director and MD may read across departments; write/approve actions must still be checked against their security role and explicit permission. Department Head and GM cannot see another department merely because of seniority. If an AVP, Director or MD also has an assigned department for organisational reporting, that does not reduce their all-department read scope.
+
+Admin is a security role, not an organisational designation. Admin account access must remain governed by explicit endpoint permissions and must not be treated as MD/Director/AVP by inference. Legacy employees without a confirmed department/designation must not be auto-assigned or granted broader visibility.
+
+Every endpoint must independently check security role, designation-based department scope, outlet assignment, record ownership/assignment, and any business-segment restrictions applicable to the operation.
 
 ## 4. Department and outlet relationship
 
@@ -62,7 +76,7 @@ All routes below are proposals, not implemented endpoints:
 - `PATCH /api/departments/:id`: implemented Admin-only display-name/description/active changes; stable code is immutable.
 - `GET /api/outlets/:id/departments`: implemented; returns active department relationships for an outlet, subject to outlet access.
 - `PUT /api/outlets/:id/departments`: implemented Admin-only replacement with validated IDs and required `expectedVersion`; stale writes return HTTP 409.
-- Employee department assignments are deliberately not included in this implementation yet; the cardinality and exact assignment policy must be confirmed before changing `users`.
+- Employee department assignment and designation-based visibility are approved policy but not yet implemented. Planned employee create/update fields are one `departmentId` and a controlled `designation`; reject `departmentIds` arrays and unknown designations.
 - `POST /api/users` and `PATCH /api/users/:id`: accept department assignment only after the department and outlet relationship are validated; preserve old request compatibility during transition.
 - `GET /api/users`: Admin-only employee account list must return safe public fields, including department display values/IDs, never password hashes, salts or session tokens.
 
@@ -70,10 +84,10 @@ Every endpoint must validate ObjectIds, reject unknown fields, use bounded pagin
 
 ## 6. Assignment validation rules
 
-1. Department must exist and be active for a new assignment.
+1. Exactly one `departmentId` must be supplied for an assigned employee; reject arrays, multiple values, missing IDs for newly provisioned non-admin staff, and inactive departments.
 2. Each assigned outlet must exist and be active.
 3. Each `(department, outlet)` pair must be active in `outlet_departments` before assigning an employee to that department at that outlet.
-4. Employee role remains independent. Department assignment must not silently elevate role or bypass role checks.
+4. Employee security `role` and organisational `designation` remain independent. Department Head and GM are limited to their assigned department; AVP, Director and MD receive cross-department read scope only. Designation must never silently elevate write/approval permissions.
 5. Deactivating a department/outlet relationship blocks new assignments and new operational work under policy, but does not delete history.
 6. Removing an assignment must not erase historical employee attribution or audit records.
 7. All list, detail, create and update endpoints must enforce both department and outlet scope; do not rely on frontend filtering.
@@ -91,7 +105,10 @@ Every endpoint must validate ObjectIds, reject unknown fields, use bounded pagin
 
 - Anonymous access denied; Admin-only department and relationship mutations.
 - Non-Admin cannot create, rename, deactivate or link departments/outlets.
-- Employee cannot access a department or outlet outside their assignment.
+- Ordinary employees, Department Heads and GMs cannot read another department; AVP, Director and MD can read across departments while still respecting outlet and record-level restrictions.
+- Employee department assignment is exactly one stable ID; arrays/multiple department assignment are rejected.
+- Designation is validated independently from security role; Admin is not inferred to be MD/Director/AVP.
+- Employee cannot access an outlet outside their assignment.
 - Department membership never bypasses role restrictions.
 - Inactive department/outlet relationship blocks new assignment/work while historical records remain readable under policy.
 - Duplicate department code/name and duplicate outlet-department pair rejected.
