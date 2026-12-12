@@ -149,3 +149,11 @@ Every endpoint must validate ObjectIds, reject unknown fields, use bounded pagin
 ## 10. Explicit non-goals
 
 This design does not seed departments, assign departments to employees, rewrite employees, migrate legacy outlet assignments, reinterpret `division`, implement screens, connect external systems, merge PRs, or deploy. Continue using the existing KTL self-hosted MongoDB baseline; no external database or cloud dependency is introduced.
+
+### Employee assignment and Account full-access enforcement implementation status
+- Employee account creation now requires exactly one active `departmentId` and a non-empty `designation`; the security `role` remains a separate field. Existing legacy accounts are not auto-assigned.
+- Admin may update department and designation through the employee account API. CA verification cannot be set through ordinary create/update payloads.
+- Admin-only `POST /api/users/:id/ca-verification` records `verified` or `revoked`, verifier identity, timestamp, certificate reference and reason. A certificate reference is mandatory for verification; a reason is mandatory for revocation. The certificate itself is not stored in this record.
+- The reusable `requireAccountFullAccess` middleware grants Account full access only to (a) designation `MD`, or (b) designation `CA` whose `departmentId` is the active Account department and whose CA verification status is `verified`. Admin role alone, AVP, Director, GM, Department Head and other Account designations do not qualify.
+- Account full-access middleware is available for Account endpoints, but this repository does not yet contain a complete Account operational API/module to protect. Each future Account route must explicitly apply the middleware plus its own action-level permissions; this change alone does not create the Account module.
+- Automated tests cover the access helper and the authenticated middleware path for Admin denial, unverified CA denial, verified Account CA allow and MD allow. CI is required before this work is considered verified.
