@@ -1,6 +1,7 @@
 const express = require("express");
 const { MongoClient, ObjectId } = require("mongodb");
 const path = require("path");
+const { createAuth } = require("./auth");
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
@@ -11,6 +12,7 @@ const MONGODB_URI = process.env.MONGODB_URI;
 const DB_NAME = process.env.MONGODB_DB || "ktl_daily_tasks";
 const OUTLETS = ["Ramadevi","Chunniganj","Keshav Nagar","Kannauj","Shivraj pur","Bilhaur","Unnao","Fatehpur"];
 let tasks;
+let requireAuth;
 
 function clean(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -69,7 +71,7 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok", app: "KTL Daily Tasks", database: tasks ? "connected" : "not_configured_or_disconnected" });
 });
 
-app.get("/api/tasks", async (req, res) => {
+app.get("/api/tasks", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
   try {
     if (!tasks) return res.status(503).json({ error: "Database is not connected. Set MONGODB_URI in deployment environment." });
     const q = clean(req.query.q);
@@ -86,7 +88,7 @@ app.get("/api/tasks", async (req, res) => {
   } catch (e) { res.status(500).json({ error: "Unable to load tasks." }); }
 });
 
-app.post("/api/tasks", async (req, res) => {
+app.post("/api/tasks", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
   try {
     if (!tasks) return res.status(503).json({ error: "Database is not connected. Set MONGODB_URI." });
     const customerName = clean(req.body.customerName);
@@ -120,7 +122,7 @@ app.post("/api/tasks", async (req, res) => {
   } catch (e) { res.status(500).json({ error: "Unable to save task." }); }
 });
 
-app.patch("/api/tasks/:id", async (req, res) => {
+app.patch("/api/tasks/:id", (req, res, next) => requireAuth(req, res, next), async (req, res) => {
   try {
     if (!tasks) return res.status(503).json({ error: "Database is not connected. Set MONGODB_URI." });
     if (!ObjectId.isValid(req.params.id)) return res.status(400).json({ error: "Invalid task ID." });
@@ -161,7 +163,12 @@ async function start() {
   if (MONGODB_URI) {
     const client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
     await client.connect();
-    tasks = client.db(DB_NAME).collection("tasks");
+    const db = client.db(DB_NAME);
+    tasks = db.collection("tasks");
+    requireAuth = createAuth({ app, db });
+    await db.collection("users").createIndex({ username: 1 }, { unique: true });
+    await db.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true });
+    await db.collection("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
     await tasks.createIndex({ createdAt: -1 });
     console.log("MongoDB connected");
   } else {
