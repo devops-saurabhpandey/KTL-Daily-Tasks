@@ -19,7 +19,7 @@ function fixture() {
   mock("mongodump", 'printf "mock-dump-data"');
   mock("mongorestore", 'cat > "$KTL_MOCK_RESTORE_CAPTURE"');
   mock("mongosh", '[[ "${KTL_MOCK_TARGET_EMPTY:-yes}" == "yes" ]]');
-  mock("gpg", 'mode="encrypt"; output=""; input=""; while (($#)); do case "$1" in --decrypt) mode="decrypt";; --output) output="$2"; shift;; --passphrase-fd) shift;; --cipher-algo|--s2k-mode|--s2k-count) shift;; --batch|--yes|--pinentry-mode|--force-mdc|--symmetric) ;; esac; shift; done; if [[ "$mode" == "decrypt" ]]; then cat "$input"; else cat > "$output"; fi');
+  mock("gpg", 'mode="encrypt"; output=""; input=""; while (($#)); do case "$1" in --decrypt) mode="decrypt";; --output) output="$2"; shift;; --passphrase-fd|--pinentry-mode|--cipher-algo|--s2k-mode|--s2k-count) shift;; --batch|--yes|--force-mdc|--symmetric) ;; *) [[ "$1" == -* ]] || input="$1";; esac; shift; done; if [[ "$mode" == "decrypt" ]]; then cat "$input"; else cat > "$output"; fi');
   const env = {
     ...process.env,
     PATH: bin + path.delimiter + process.env.PATH,
