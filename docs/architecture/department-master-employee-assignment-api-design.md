@@ -54,7 +54,22 @@ Admin is a security role, not an organisational designation. Admin account acces
 
 Every endpoint must independently check security role, designation-based department scope, outlet assignment, record ownership/assignment, and any business-segment restrictions applicable to the operation.
 
-## 4. Department and outlet relationship
+## 4. Purpose-limited cross-department access
+
+Department membership is still exactly one department per employee. However, some jobs require narrowly-scoped data from another department. This is an explicit permission grant for a defined purpose, not membership in that department and not unrestricted department visibility.
+
+**Approved HR → Sales incentive access:**
+- HR may read the minimum Sales data needed to calculate, verify and report employee incentives.
+- The permitted dataset should include employee identifier/name, sales/booking reference, responsible employee, outlet/business segment, transaction date, eligible net sales/units, target/achievement values, and approval/cancellation/return/reversal status, plus the incentive-rule inputs needed for calculation.
+- HR must not receive unrestricted access to Sales customer profiles, customer contact details, complete sales documents, pricing negotiations or unrelated Sales operational screens merely because it calculates incentives.
+- Access is read-only for HR. HR cannot create, edit, approve or cancel Sales transactions through this permission.
+- Sales remains responsible for the correctness and final status of sales transactions. Incentive calculations must use the approved/finalized status and account for cancellations, returns and reversals.
+- Every cross-department read must be purpose-scoped, outlet-scoped where applicable, field-minimized and audit-logged. Record who accessed what incentive dataset and when.
+- This HR permission does not grant Sales employees access to HR employee/payroll records. It also does not by itself define who approves or pays the incentive; that workflow needs a separately approved permission rule.
+
+Implement this as a named permission such as `incentives.sales.read` (exact identifier subject to code review), evaluated server-side on incentive-specific endpoints or projections. Do not broaden the generic Sales department API scope to make HR access work.
+
+## 5. Department and outlet relationship
 
 Departments and outlets are many-to-many. A department can operate at many outlets; an outlet can host many departments. Model this using a separate `outlet_departments` relationship collection or a reviewed, consistently enforced `departmentIds` field on outlet records. Do not place city names in departments or department names in the outlet master.
 
@@ -67,7 +82,7 @@ Implemented initial relationship representation:
 
 A single document makes the complete relationship-set replacement atomic on standalone MongoDB as well as replica sets. It avoids partially-applied multi-document replacements. The API preserves the outlet and department master records; removing a relationship does not delete either master.
 
-## 5. Proposed API contract
+## 6. Proposed API contract
 
 All routes below are proposals, not implemented endpoints:
 
@@ -82,7 +97,7 @@ All routes below are proposals, not implemented endpoints:
 
 Every endpoint must validate ObjectIds, reject unknown fields, use bounded pagination/projections, enforce same-origin write protection, and emit audit events. Do not accept a client-supplied department name as proof of authorization.
 
-## 6. Assignment validation rules
+## 7. Assignment validation rules
 
 1. Exactly one `departmentId` must be supplied for an assigned employee; reject arrays, multiple values, missing IDs for newly provisioned non-admin staff, and inactive departments.
 2. Each assigned outlet must exist and be active.
@@ -92,7 +107,7 @@ Every endpoint must validate ObjectIds, reject unknown fields, use bounded pagin
 6. Removing an assignment must not erase historical employee attribution or audit records.
 7. All list, detail, create and update endpoints must enforce both department and outlet scope; do not rely on frontend filtering.
 
-## 7. Migration and compatibility
+## 8. Migration and compatibility
 
 - Do not infer employee departments from usernames, job titles, outlet names, customer division fields, or task content.
 - Do not map legacy `division` values to department IDs automatically. For example, legacy Arena/Nexa/Commercial values are business segments, while True Value can be both an organisational department label and an operational workflow category; keep those dimensions distinct.
@@ -101,11 +116,13 @@ Every endpoint must validate ObjectIds, reject unknown fields, use bounded pagin
 - Produce a dry-run report of missing departments, inactive relationships, unmapped outlets and affected employee accounts.
 - Only after explicit approval may a separate migration add stable IDs. Preserve original fields and provide backup/rollback instructions.
 
-## 8. Required tests and release gates
+## 9. Required tests and release gates
 
 - Anonymous access denied; Admin-only department and relationship mutations.
 - Non-Admin cannot create, rename, deactivate or link departments/outlets.
-- Ordinary employees, Department Heads and GMs cannot read another department; AVP, Director and MD can read across departments while still respecting outlet and record-level restrictions.
+- Ordinary employees, Department Heads and GMs cannot read another department except through a separately granted, purpose-limited permission; HR can read only the minimum Sales incentive dataset via its dedicated read-only permission. AVP, Director and MD can read across departments while still respecting outlet and record-level restrictions.
+- HR incentive permission cannot expose unrelated Sales customer or operational data, and cannot modify Sales transactions.
+- Sales cancellation/return/reversal changes are reflected in incentive eligibility and the cross-department access is audit-logged.
 - Employee department assignment is exactly one stable ID; arrays/multiple department assignment are rejected.
 - Designation is validated independently from security role; Admin is not inferred to be MD/Director/AVP.
 - Employee cannot access an outlet outside their assignment.
@@ -117,6 +134,6 @@ Every endpoint must validate ObjectIds, reject unknown fields, use bounded pagin
 - Audit events for every master/assignment mutation.
 - Real MongoDB integration tests, Docker startup, regression suite, backup/restore drill and security review before release.
 
-## 9. Explicit non-goals
+## 10. Explicit non-goals
 
 This design does not seed departments, assign departments to employees, rewrite employees, migrate legacy outlet assignments, reinterpret `division`, implement screens, connect external systems, merge PRs, or deploy. Continue using the existing KTL self-hosted MongoDB baseline; no external database or cloud dependency is introduced.
