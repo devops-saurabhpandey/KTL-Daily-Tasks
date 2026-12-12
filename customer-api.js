@@ -1,5 +1,5 @@
 const { ObjectId } = require("mongodb");
-const { canAccessOutlet, taskOutletFilter } = require("./access-control");
+const { resolveOutletInput, hasOutletAccess, outletScopeFilter } = require("./outlet-compatibility");
 
 const DIVISIONS = Object.freeze(["Arena", "Nexa", "True Value", "Commercial", "Insurance", "Service Centre", "RTO", "Other"]);
 const STATUSES = Object.freeze(["Lead", "Customer", "Inactive", "New Lead", "Follow-up", "Converted", "Lost"]);
@@ -19,7 +19,7 @@ function registerCustomerRoutes({ app, db, auth, outlets }) {
   app.get("/api/customers", auth.requireAuth, async (req, res) => {
     try {
       const filter = {};
-      const scope = taskOutletFilter(req.user);
+      const scope = await outletScopeFilter(db, req.user, outlets);
       if (scope) Object.assign(filter, scope);
       const q = clean(req.query.q, 100);
       if (q) {
@@ -50,7 +50,7 @@ function registerCustomerRoutes({ app, db, auth, outlets }) {
       const chassisNumber = clean(req.body.chassisNumber, 80);
       const value = req.body.value === undefined || req.body.value === "" ? 0 : Number(req.body.value);
       const next = clean(req.body.next, 10);
-      const outlet = clean(req.body.outlet, 80);
+      let outlet = clean(req.body.outlet, 80);
       const division = clean(req.body.division, 40);
       const status = clean(req.body.status, 20) || "Lead";
       const source = clean(req.body.source, 80);
@@ -59,9 +59,12 @@ function registerCustomerRoutes({ app, db, auth, outlets }) {
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address." });
       if (!Number.isFinite(value) || value < 0) return res.status(400).json({ error: "Expected value must be a valid non-negative number." });
       if (next && !/^\d{4}-\d{2}-\d{2}$/.test(next)) return res.status(400).json({ error: "Next follow-up date must use YYYY-MM-DD." });
-      if (!outlets.includes(outlet)) return res.status(400).json({ error: "Please select a valid outlet." });
-      if (!canAccessOutlet(req.user, outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
       if (!DIVISIONS.includes(division)) return res.status(400).json({ error: "Please select a valid business division." });
+      const outletRecord = await resolveOutletInput(db, outlet, outlets);
+      if (!outletRecord) return res.status(400).json({ error: "Please select an active, valid outlet." });
+      if (outletRecord.supportedDivisions.length && !outletRecord.supportedDivisions.includes(division)) return res.status(400).json({ error: "This outlet is not configured for the selected division." });
+      if (!hasOutletAccess(req.user, outletRecord, outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
+      outlet = outletRecord.name;
       if (!STATUSES.includes(status)) return res.status(400).json({ error: "Please select a valid customer status." });
       const now = new Date();
       const record = {
@@ -86,7 +89,8 @@ function registerCustomerRoutes({ app, db, auth, outlets }) {
       const _id = new ObjectId(req.params.id);
       const existing = await customers.findOne({ _id });
       if (!existing) return res.status(404).json({ error: "Customer not found." });
-      if (!canAccessOutlet(req.user, existing.outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
+      const existingOutlet = await resolveOutletInput(db, existing.outlet, outlets, { allowInactive: true });
+      if (!hasOutletAccess(req.user, existingOutlet, existing.outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
       const update = {};
       if (req.body.name !== undefined) {
         update.name = clean(req.body.name);
@@ -106,14 +110,19 @@ function registerCustomerRoutes({ app, db, auth, outlets }) {
       if (req.body.value !== undefined) { update.value = req.body.value === "" ? 0 : Number(req.body.value); if (!Number.isFinite(update.value) || update.value < 0) return res.status(400).json({ error: "Expected value must be a valid non-negative number." }); }
       if (req.body.next !== undefined) { update.next = clean(req.body.next, 10); if (update.next && !/^\d{4}-\d{2}-\d{2}$/.test(update.next)) return res.status(400).json({ error: "Next follow-up date must use YYYY-MM-DD." }); }
       if (req.body.outlet !== undefined) {
-        update.outlet = clean(req.body.outlet, 80);
-        if (!outlets.includes(update.outlet)) return res.status(400).json({ error: "Please select a valid outlet." });
-        if (!canAccessOutlet(req.user, update.outlet)) return res.status(403).json({ error: "You do not have access to the destination outlet." });
+        const requestedOutlet = clean(req.body.outlet, 80);
+        const destination = await resolveOutletInput(db, requestedOutlet, outlets);
+        if (!destination) return res.status(400).json({ error: "Please select an active, valid outlet." });
+        if (!hasOutletAccess(req.user, destination, requestedOutlet)) return res.status(403).json({ error: "You do not have access to the destination outlet." });
+        update.outlet = destination.name;
       }
       if (req.body.division !== undefined) {
         update.division = clean(req.body.division, 40);
         if (!DIVISIONS.includes(update.division)) return res.status(400).json({ error: "Please select a valid business division." });
       }
+      const effectiveOutlet = update.outlet ? await resolveOutletInput(db, update.outlet, outlets) : existingOutlet;
+      const effectiveDivision = update.division || existing.division;
+      if (effectiveOutlet && !effectiveOutlet.legacy && effectiveOutlet.supportedDivisions.length && effectiveDivision && !effectiveOutlet.supportedDivisions.includes(effectiveDivision)) return res.status(400).json({ error: "This outlet is not configured for the selected division." });
       if (req.body.status !== undefined) {
         update.status = clean(req.body.status, 20);
         if (!STATUSES.includes(update.status)) return res.status(400).json({ error: "Please select a valid customer status." });
