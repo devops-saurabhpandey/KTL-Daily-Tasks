@@ -15,7 +15,7 @@ Use the existing Docker Compose setup described in [SELF_HOSTING.md](SELF_HOSTIN
 
 ## Important
 - The database must be reachable from the hosting service and the MongoDB database user needs appropriate read/write permissions.
-- Login, employee roles, outlet-scoped task access, and initial Admin audit history are implemented on the open security PR. The PR is not merged or deployed. Do not expose the service publicly or enter real customer data until MongoDB-backed end-to-end tests, security review, backups, HTTPS, and restore verification are complete.
+- Login, employee roles, outlet-scoped task access, and initial Admin audit history are implemented on the open security PR. The PR is not merged or deployed. MongoDB-backed authentication and task API integration tests now run in CI. Do not expose the service publicly or enter real customer data until an independent security review, a real backup/restore drill, HTTPS/reverse-proxy review, and deployment validation are complete.
 - Do not put database credentials in source files or commit them to GitHub.
 
 ### First-time Admin setup
