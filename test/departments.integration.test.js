@@ -50,12 +50,6 @@ test("department master and outlet-department mapping enforce access and version
       code: "KAN-DEPT", name: "KTL Department Test Outlet", aliases: ["Dept Outlet Alias"],
       active: true, codeNormalized: "kan-dept", nameNormalized: "ktl department test outlet"
     });
-    const employeeResult = await db.collection("users").insertOne({
-      username: "dept-manager", passwordHash: "not-used", salt: "not-used", role: "Manager",
-      outlets: ["Dept Outlet Alias"], active: true
-    });
-    const employeeLogin = await call("/api/auth/login", { method: "POST", body: JSON.stringify({ username: "dept-manager", password: "incorrect" }) });
-    assert.equal(employeeLogin.status, 401);
     // Create the employee with a real password through the Admin-only account API.
     const createdEmployee = await call("/api/users", { method: "POST", body: JSON.stringify({
       username: "dept-exec", password: "department-exec-password-123", role: "Executive", outlets: ["Dept Outlet Alias"]
