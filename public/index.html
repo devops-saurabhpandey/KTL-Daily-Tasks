@@ -43,7 +43,7 @@
 <section class="panel" style="margin-top:16px"><h2>Customer Tasks</h2><input class="search" id="search" placeholder="Search customer, phone, chassis, engine or vehicle number"><div class="actions" style="margin-top:0;margin-bottom:12px;flex-wrap:wrap"><button type="button" id="exportCsv" class="secondary">Export CSV</button><button type="button" id="exportExcel" class="secondary">Export Excel (.xlsx)</button></div><div id="tasks"><p class="empty">Loading tasks…</p></div></section>
 </main>
 <script>
-const $=id=>document.getElementById(id);let items=[];
+const $=id=>document.getElementById(id);let items=[];let currentUser=null;
 const main=$("main")||document.querySelector("main");
 const authPanel=document.createElement("section");authPanel.className="panel";authPanel.style.marginBottom="16px";authPanel.id="authPanel";
 main.insertBefore(authPanel,main.firstChild);
@@ -55,7 +55,7 @@ async function initAuth(){
   try{
     const status=await api("/api/auth/status");
     if(!status.configured){renderAuth("bootstrap");return}
-    try{await api("/api/auth/me");showApp(true);$("authPanel").hidden=true;load();addLogout()}
+    try{const me=await api("/api/auth/me");currentUser=me.user;showApp(true);$("authPanel").hidden=true;load();addLogout();applyRoleUI();loadAdminPanel(currentUser)}
     catch{renderAuth("login")}
   }catch(e){authPanel.innerHTML='<h2>Sign-in unavailable</h2><p class="error">'+esc(e.message)+'</p>'}
 }
@@ -67,14 +67,48 @@ function renderAuth(mode){
     e.preventDefault();$("authMessage").textContent="Please wait…";$("authMessage").className="";
     try{
       if(setup){await authRequest("/api/auth/bootstrap",{secret:$("bootstrapSecret").value,username:$("authUsername").value,password:$("authPassword").value});renderAuth("login");$("authPanel").insertAdjacentHTML("beforeend",'<p class="ok">Admin account created. Please sign in.</p>')}
-      else{await authRequest("/api/auth/login",{username:$("authUsername").value,password:$("authPassword").value});showApp(true);authPanel.hidden=true;addLogout();await load()}
+      else{const result=await authRequest("/api/auth/login",{username:$("authUsername").value,password:$("authPassword").value});currentUser=result.user;showApp(true);authPanel.hidden=true;addLogout();applyRoleUI();await load();loadAdminPanel(currentUser)}
     }catch(err){$("authMessage").textContent=err.message;$("authMessage").className="error"}
   });
 }
+
+const OUTLET_NAMES=["Ramadevi","Chunniganj","Keshav Nagar","Kannauj","Shivraj pur","Bilhaur","Unnao","Fatehpur"];
+function applyRoleUI(){
+  const readOnly=currentUser&&currentUser.role==="Auditor";
+  $("taskForm").closest(".panel").hidden=Boolean(readOnly);
+}
+async function loadAdminPanel(user){
+  if(!user||user.role!=="Admin")return;
+  let panel=$("adminPanel");
+  if(!panel){panel=document.createElement("section");panel.id="adminPanel";panel.className="panel";panel.style.marginTop="16px";$("authPanel").after(panel)}
+  panel.hidden=false;
+  panel.innerHTML='<h2>Employee Accounts & Permissions</h2><p class="muted">Create employee logins and assign roles and outlets. Admin has access to every outlet; other roles are restricted to assigned outlets.</p><form id="employeeForm"><div class="grid"><div><label>Username *</label><input id="newUsername" minlength="3" maxlength="40" required></div><div><label>Temporary Password * (12+ characters)</label><input id="newPassword" type="password" minlength="12" maxlength="128" required></div><div><label>Role *</label><select id="newRole"><option>Manager</option><option>Executive</option><option>Auditor</option></select></div><div><label>Assigned Outlets *</label><select id="newOutlets" multiple size="4" required>'+OUTLET_NAMES.map(x=>'<option>'+esc(x)+'</option>').join("")+'</select><small class="muted">Select one or more outlets.</small></div></div><div class="actions"><button type="submit">Create Employee</button></div><div id="employeeMessage" role="status"></div></form><div id="employeeList" style="margin-top:16px">Loading employee accounts…</div>';
+  $("employeeForm").addEventListener("submit",async e=>{
+    e.preventDefault();const outlets=[...$("newOutlets").selectedOptions].map(o=>o.value);
+    $("employeeMessage").textContent="Creating account…";
+    try{await api("/api/users",{method:"POST",body:JSON.stringify({username:$("newUsername").value,password:$("newPassword").value,role:$("newRole").value,outlets})});$("employeeForm").reset();$("employeeMessage").textContent="Employee account created.";$("employeeMessage").className="ok";await refreshEmployeeList()}
+    catch(err){$("employeeMessage").textContent=err.message;$("employeeMessage").className="error"}
+  });
+  await refreshEmployeeList();
+}
+async function refreshEmployeeList(){
+  const host=$("employeeList");if(!host)return;
+  try{
+    const users=await api("/api/users");
+    host.innerHTML=users.map(u=>'<article class="task"><strong>'+esc(u.username)+'</strong><div class="grid" style="margin-top:10px"><div><label>Role</label><select id="role-'+esc(u.id)+'">'+["Admin","Manager","Executive","Auditor"].map(role=>'<option '+(u.role===role?'selected':'')+'>'+role+'</option>').join("")+'</select></div><div><label>Assigned outlets</label><select id="outlets-'+esc(u.id)+'" multiple size="3">'+OUTLET_NAMES.map(name=>'<option '+((u.outlets||[]).includes(name)?'selected':'')+'>'+esc(name)+'</option>').join("")+'</select></div><div><label>Account status</label><select id="active-'+esc(u.id)+'"><option value="true" '+(u.active?'selected':'')+'>Active</option><option value="false" '+(!u.active?'selected':'')+'>Disabled</option></select></div><div><label>Reset password (optional)</label><input id="password-'+esc(u.id)+'" type="password" minlength="12" maxlength="128" placeholder="Leave blank to keep current"></div></div><div class="actions"><button type="button" class="secondary" onclick="saveEmployee(\''+esc(u.id)+'\')">Save Permissions</button></div></article>').join("")||'<p class="empty">No employee accounts yet.</p>';
+  }catch(e){host.innerHTML='<p class="error">'+esc(e.message)+'</p>'}
+}
+window.saveEmployee=async id=>{
+  const role=$("role-"+id).value,outlets=[...$("outlets-"+id).selectedOptions].map(o=>o.value),active=$("active-"+id).value==="true",password=$("password-"+id).value;
+  const body={role,outlets,active};if(password)body.password=password;
+  try{await api("/api/users/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify(body)});$("password-"+id).value="";await refreshEmployeeList();alert("Employee permissions updated.")}
+  catch(e){alert(e.message)}
+};
+
 function addLogout(){
   if($("logoutBtn"))return;
   const btn=document.createElement("button");btn.id="logoutBtn";btn.type="button";btn.textContent="Sign Out";btn.className="secondary";btn.style.cssText="position:fixed;right:12px;top:12px;width:auto;z-index:5";
-  btn.addEventListener("click",async()=>{try{await authRequest("/api/auth/logout",{});}finally{items=[];btn.remove();showApp(false);renderAuth("login")}});
+  btn.addEventListener("click",async()=>{try{await authRequest("/api/auth/logout",{});}finally{items=[];currentUser=null;btn.remove();const adminPanel=$("adminPanel");if(adminPanel)adminPanel.hidden=true;showApp(false);renderAuth("login")}});
   document.body.appendChild(btn);
 }
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
