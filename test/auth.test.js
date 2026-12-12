@@ -95,3 +95,12 @@ test("Manager and Executive can modify tasks, Admin is unrestricted", () => {
   for (const role of ["Admin", "Manager", "Executive"]) assert.equal(canModifyTasks({ role }), true);
   assert.equal(taskOutletFilter({ role: "Admin" }), null);
 });
+
+test("audit history route is registered behind authentication and Admin role checks", () => {
+  const { routes } = harness();
+  const handlers = routes.get["/api/audit-logs"];
+  assert.equal(handlers.length, 3);
+  const res = response();
+  handlers[1]({ user: { role: "Auditor" } }, res, () => assert.fail("Auditor must not reach audit history"));
+  assert.equal(res.code, 403);
+});
