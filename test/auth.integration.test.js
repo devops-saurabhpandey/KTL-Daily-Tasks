@@ -27,6 +27,7 @@ test("MongoDB-backed authentication lifecycle and access enforcement", { skip: !
     const auth = createAuth({ app, db, outlets: ["Ramadevi", "Chunniganj"] });
     app.get("/protected", auth.requireAuth, (req, res) => res.json({ username: req.user.username, role: req.user.role }));
     app.get("/admin-only", auth.requireAuth, auth.requireRole("Admin"), (req, res) => res.json({ ok: true }));
+    app.get("/account-full-access", auth.requireAuth, auth.requireAccountFullAccess, (req, res) => res.json({ ok: true }));
     server = await new Promise(resolve => {
       const instance = app.listen(0, "127.0.0.1", () => resolve(instance));
     });
@@ -59,6 +60,7 @@ test("MongoDB-backed authentication lifecycle and access enforcement", { skip: !
       assert.match(login.cookie, /SameSite=Strict/i);
       adminCookie = cookieValue(login.cookie);
       assert.equal((await call("/protected", {}, adminCookie)).body.role, "Admin");
+      assert.equal((await call("/account-full-access", {}, adminCookie)).status, 403);
     });
 
     await t.test("Admin can create an outlet-scoped employee without exposing password fields", async () => {
@@ -71,17 +73,26 @@ test("MongoDB-backed authentication lifecycle and access enforcement", { skip: !
       assert.equal(stored.departmentId.toString(), String(accountDepartment.insertedId));
       assert.equal(stored.designation, "Accountant");
       assert.equal(stored.caVerification.status, "not_verified");
+      assert.equal((await call("/account-full-access", {}, adminCookie)).status, 403);
     });
 
     await t.test("CA verification is Admin-only, explicit and audited", async () => {
       const ca = await call("/api/users", { method: "POST", body: JSON.stringify({ username: "integration-ca", password: "integration-ca-password", role: "Manager", departmentId: String(accountDepartment.insertedId), designation: "CA", outlets: ["Ramadevi"] }) }, adminCookie);
       assert.equal(ca.status, 201);
       const caId = ca.body.user.id;
+      const caLogin = await call("/api/auth/login", { method: "POST", body: JSON.stringify({ username: "integration-ca", password: "integration-ca-password" }) });
+      const caCookie = cookieValue(caLogin.cookie);
+      assert.equal((await call("/account-full-access", {}, caCookie)).status, 403);
       const denied = await call("/api/users/" + caId + "/ca-verification", { method: "POST", body: JSON.stringify({ status: "verified", certificateReference: "CA-CERT-REVIEWED" }) });
       assert.equal(denied.status, 401);
       const verified = await call("/api/users/" + caId + "/ca-verification", { method: "POST", body: JSON.stringify({ status: "verified", certificateReference: "CA-CERT-REVIEWED" }) }, adminCookie);
       assert.equal(verified.status, 200);
       assert.equal(verified.body.user.caVerificationStatus, "verified");
+      assert.equal((await call("/account-full-access", {}, caCookie)).status, 200);
+      const md = await call("/api/users", { method: "POST", body: JSON.stringify({ username: "integration-md", password: "integration-md-password", role: "Auditor", departmentId: String(accountDepartment.insertedId), designation: "MD", outlets: ["Ramadevi"] }) }, adminCookie);
+      assert.equal(md.status, 201);
+      const mdLogin = await call("/api/auth/login", { method: "POST", body: JSON.stringify({ username: "integration-md", password: "integration-md-password" }) });
+      assert.equal((await call("/account-full-access", {}, cookieValue(mdLogin.cookie))).status, 200);
       const storedCa = await db.collection("users").findOne({ username: "integration-ca" });
       assert.equal(storedCa.caVerification.verifiedBy, "initial-admin");
       assert.equal((await db.collection("audit_logs").findOne({ action: "ca_qualification_verified" })).entityId, caId);
