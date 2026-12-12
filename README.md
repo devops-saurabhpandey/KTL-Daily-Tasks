@@ -23,3 +23,6 @@ A mobile-friendly customer vehicle task tracker for KTL. Tracks customer name, p
 - The database must be reachable from the hosting service and the MongoDB database user needs appropriate read/write permissions.
 - This initial version has no login/authentication. Do not store sensitive customer data or expose the app publicly until authentication and access controls are added.
 - Do not put database credentials in source files or commit them to GitHub.
+
+### First-time Admin setup
+Set a private `KTL_BOOTSTRAP_SECRET` value of at least 32 random characters in the server environment before opening the app for the first time. Use it once in the initial Admin setup screen, then remove the secret from the running environment. Never commit the real secret. Employee accounts are created later by an authenticated Admin.
