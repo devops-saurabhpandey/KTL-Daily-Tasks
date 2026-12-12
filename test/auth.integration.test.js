@@ -5,7 +5,7 @@ const { MongoClient } = require("mongodb");
 const { createAuth } = require("../auth");
 
 const uri = process.env.KTL_TEST_MONGODB_URI || process.env.MONGODB_URI;
-test("MongoDB-backed authentication lifecycle and access enforcement", { skip: !uri && "Set KTL_TEST_MONGODB_URI or MONGODB_URI to run MongoDB integration tests." }, async t => {
+test("MongoDB-backed authentication lifecycle and access enforcement", { skip: !uri && !process.env.CI && "Set KTL_TEST_MONGODB_URI or MONGODB_URI to run MongoDB integration tests." }, async t => {
   const client = new MongoClient(uri);
   const dbName = "ktl_auth_test_" + process.pid + "_" + Date.now();
   let server;
