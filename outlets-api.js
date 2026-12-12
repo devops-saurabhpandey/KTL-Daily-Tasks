@@ -23,7 +23,12 @@ function registerOutletRoutes({ app, db, auth }) {
       const filter = {};
       if (req.user.role !== "Admin") {
         filter.active = true;
-        filter.name = { $in: Array.isArray(req.user.outlets) ? req.user.outlets : [] };
+        const assigned = Array.isArray(req.user.outlets) ? req.user.outlets : [];
+        filter.$or = [
+          { name: { $in: assigned } },
+          { code: { $in: assigned } },
+          { aliases: { $in: assigned } }
+        ];
       } else if (req.query.includeInactive !== "true") {
         filter.active = true;
       }
