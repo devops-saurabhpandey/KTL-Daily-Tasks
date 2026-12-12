@@ -2,7 +2,7 @@ const { ObjectId } = require("mongodb");
 const { canAccessOutlet, taskOutletFilter } = require("./access-control");
 
 const DIVISIONS = Object.freeze(["Arena", "Nexa", "True Value", "Commercial", "Insurance", "Service Centre", "RTO", "Other"]);
-const STATUSES = Object.freeze(["Lead", "Customer", "Inactive"]);
+const STATUSES = Object.freeze(["Lead", "Customer", "Inactive", "New Lead", "Follow-up", "Converted", "Lost"]);
 
 function clean(value, max = 160) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -31,7 +31,7 @@ function registerCustomerRoutes({ app, db, auth, outlets }) {
         ];
       }
       if (req.query.division && DIVISIONS.includes(req.query.division)) filter.division = req.query.division;
-      const rows = await customers.find(filter, { projection: { name: 1, phone: 1, email: 1, outlet: 1, division: 1, status: 1, source: 1, createdAt: 1, updatedAt: 1 } })
+      const rows = await customers.find(filter, { projection: { name: 1, phone: 1, email: 1, company: 1, vehicleNumber: 1, chassisNumber: 1, value: 1, next: 1, outlet: 1, division: 1, status: 1, source: 1, createdAt: 1, updatedAt: 1 } })
         .sort({ createdAt: -1 }).limit(500).toArray();
       res.json(rows);
     } catch { res.status(500).json({ error: "Unable to load customers." }); }
@@ -42,6 +42,11 @@ function registerCustomerRoutes({ app, db, auth, outlets }) {
       const name = clean(req.body.name);
       const phone = clean(req.body.phone, 30);
       const email = clean(req.body.email, 160).toLowerCase();
+      const company = clean(req.body.company, 160);
+      const vehicleNumber = clean(req.body.vehicleNumber, 40).toUpperCase();
+      const chassisNumber = clean(req.body.chassisNumber, 80);
+      const value = req.body.value === undefined || req.body.value === "" ? 0 : Number(req.body.value);
+      const next = clean(req.body.next, 10);
       const outlet = clean(req.body.outlet, 80);
       const division = clean(req.body.division, 40);
       const status = clean(req.body.status, 20) || "Lead";
@@ -49,13 +54,15 @@ function registerCustomerRoutes({ app, db, auth, outlets }) {
       if (!name) return res.status(400).json({ error: "Customer name is required." });
       if (phone && !/^[+0-9() .-]{7,30}$/.test(phone)) return res.status(400).json({ error: "Enter a valid phone number." });
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address." });
+      if (!Number.isFinite(value) || value < 0) return res.status(400).json({ error: "Expected value must be a valid non-negative number." });
+      if (next && !/^\d{4}-\d{2}-\d{2}$/.test(next)) return res.status(400).json({ error: "Next follow-up date must use YYYY-MM-DD." });
       if (!outlets.includes(outlet)) return res.status(400).json({ error: "Please select a valid outlet." });
       if (!canAccessOutlet(req.user, outlet)) return res.status(403).json({ error: "You do not have access to this outlet." });
       if (!DIVISIONS.includes(division)) return res.status(400).json({ error: "Please select a valid business division." });
       if (!STATUSES.includes(status)) return res.status(400).json({ error: "Please select a valid customer status." });
       const now = new Date();
       const record = {
-        name, phone, email, outlet, division, status, source,
+        name, phone, email, company, vehicleNumber, chassisNumber, value, next, outlet, division, status, source,
         createdBy: String(req.user._id), createdAt: now, updatedAt: now
       };
       const result = await customers.insertOne(record);
@@ -90,6 +97,11 @@ function registerCustomerRoutes({ app, db, auth, outlets }) {
         update.email = clean(req.body.email, 160).toLowerCase();
         if (update.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(update.email)) return res.status(400).json({ error: "Enter a valid email address." });
       }
+      if (req.body.company !== undefined) update.company = clean(req.body.company, 160);
+      if (req.body.vehicleNumber !== undefined) update.vehicleNumber = clean(req.body.vehicleNumber, 40).toUpperCase();
+      if (req.body.chassisNumber !== undefined) update.chassisNumber = clean(req.body.chassisNumber, 80);
+      if (req.body.value !== undefined) { update.value = req.body.value === "" ? 0 : Number(req.body.value); if (!Number.isFinite(update.value) || update.value < 0) return res.status(400).json({ error: "Expected value must be a valid non-negative number." }); }
+      if (req.body.next !== undefined) { update.next = clean(req.body.next, 10); if (update.next && !/^\d{4}-\d{2}-\d{2}$/.test(update.next)) return res.status(400).json({ error: "Next follow-up date must use YYYY-MM-DD." }); }
       if (req.body.outlet !== undefined) {
         update.outlet = clean(req.body.outlet, 80);
         if (!outlets.includes(update.outlet)) return res.status(400).json({ error: "Please select a valid outlet." });
