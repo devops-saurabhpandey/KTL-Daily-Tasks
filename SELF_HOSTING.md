@@ -24,7 +24,7 @@ This runs the app and MongoDB on a computer you control. It does not require Ren
 MongoDB data is stored in the persistent Docker volume `ktl_mongo_data`. Do not run `docker compose down -v` unless you intentionally want to delete that database volume.
 
 ## Important security note
-The current app does not have user login/authentication. Do not expose port 3000 to the public internet or store real customer personal data until authentication, authorization, backups, and HTTPS are implemented. MongoDB is intentionally not published as a host port.
+Login, employee roles, outlet-scoped permissions, and initial application audit history are implemented on the open security PR. The PR is not merged or deployed. Do not expose port 3000 to the public internet or enter real customer data until MongoDB-backed end-to-end tests, security review, backup/restore verification, and HTTPS are complete. Set a private `KTL_BOOTSTRAP_SECRET` of at least 32 random characters in the `.env` file before first startup; use it once for Admin setup and then remove it from the running environment. MongoDB is intentionally not published as a host port.
 
 For access from outside your home/office, set up a secure HTTPS tunnel or VPN only after securing the app. Your router, ISP, internet connection, power, and computer must remain on for 24/7 availability. Local hosting avoids hosting subscriptions, but is not literally cost-free: electricity and internet still cost money, and power/internet outages take the app offline.
 
