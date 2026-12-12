@@ -16,7 +16,6 @@ const publicUser = user => ({
   id: String(user._id), username: user.username, role: user.role,
   departmentId: user.departmentId ? String(user.departmentId) : null,
   designation: user.designation || null,
-  caVerificationStatus: user.caVerification && user.caVerification.status === "verified" ? "verified" : "not_verified",
   outlets: Array.isArray(user.outlets) ? user.outlets : [], active: user.active !== false
 });
 
@@ -149,7 +148,7 @@ function createAuth({ app, db, outlets }) {
     try {
       const accountDepartment = await db.collection("departments").findOne({ code: "ACCOUNT", active: true });
       if (!accountDepartment) return res.status(503).json({ error: "Account department access policy is not configured." });
-      if (!hasAccountFullAccess(req.user, accountDepartment._id)) return res.status(403).json({ error: "Full Account department access is restricted to a verified CA assigned to Account or the MD." });
+      if (!hasAccountFullAccess(req.user, accountDepartment._id)) return res.status(403).json({ error: "Full Account department access is restricted to a CA assigned to Account or the MD." });
       next();
     } catch { res.status(500).json({ error: "Unable to verify Account department access." }); }
   }
@@ -182,13 +181,12 @@ function createAuth({ app, db, outlets }) {
       if (!departmentId || !designation || designation.length > 80) return res.status(400).json({ error: "Assign exactly one valid department and a designation." });
       const department = await db.collection("departments").findOne({ _id: departmentId, active: true });
       if (!department) return res.status(400).json({ error: "Choose an active department." });
-      if (Object.prototype.hasOwnProperty.call(req.body, "caVerification")) return res.status(400).json({ error: "CA verification can only be recorded through the Admin verification endpoint." });
       const normalizedAssigned = await normalizeAssignedOutlets(db, assigned, outlets);
       if (!normalizedAssigned) return res.status(400).json({ error: "Choose active, valid, non-duplicate assigned outlets." });
       if (role !== "Admin" && normalizedAssigned.length === 0) return res.status(400).json({ error: "Assign at least one outlet." });
       const salt = crypto.randomBytes(16);
       const passwordHash = await scrypt(password, salt);
-      const record = { username, passwordHash: passwordHash.toString("hex"), salt: salt.toString("hex"), role, departmentId, designation, caVerification: { status: "not_verified" }, outlets: normalizedAssigned, active: true, createdAt: new Date(), updatedAt: new Date() };
+      const record = { username, passwordHash: passwordHash.toString("hex"), salt: salt.toString("hex"), role, departmentId, designation, outlets: normalizedAssigned, active: true, createdAt: new Date(), updatedAt: new Date() };
       const result = await users.insertOne(record);
       await recordAudit(req.user, "employee_created", "user", result.insertedId, { username, role, outlets: normalizedAssigned });
       res.status(201).json({ user: publicUser({ ...record, _id: result.insertedId }) });
@@ -196,31 +194,6 @@ function createAuth({ app, db, outlets }) {
       if (err && err.code === 11000) return res.status(409).json({ error: "Username is already in use." });
       res.status(500).json({ error: "Unable to create employee account." });
     }
-  });
-
-  app.post("/api/users/:id/ca-verification", requireAuth, requireRole("Admin"), async (req, res) => {
-    try {
-      const rawId = req.params.id;
-      const id = rawId === "initial-admin" ? rawId : (ObjectId.isValid(rawId) ? new ObjectId(rawId) : null);
-      if (!id) return res.status(400).json({ error: "Invalid employee ID." });
-      const target = await users.findOne({ _id: id });
-      if (!target) return res.status(404).json({ error: "Employee account not found." });
-      if (target.designation !== "CA") return res.status(400).json({ error: "Only an employee with CA designation can be verified through this endpoint." });
-      const status = req.body.status;
-      if (!["verified", "revoked"].includes(status)) return res.status(400).json({ error: "Status must be verified or revoked." });
-      const certificateReference = typeof req.body.certificateReference === "string" ? req.body.certificateReference.trim() : "";
-      const reason = typeof req.body.reason === "string" ? req.body.reason.trim() : "";
-      if (certificateReference.length > 120 || reason.length > 300 || (status === "verified" && !certificateReference) || (status === "revoked" && !reason)) return res.status(400).json({ error: "A certificate reference is required for verification; a reason is required when revoking verification." });
-      const caVerification = {
-        status, verifiedBy: String(req.user._id), verifiedAt: new Date(),
-        certificateReference: status === "verified" ? certificateReference : "",
-        reason
-      };
-      await users.updateOne({ _id: id }, { $set: { caVerification, updatedAt: new Date() } });
-      await recordAudit(req.user, status === "verified" ? "ca_qualification_verified" : "ca_qualification_revoked", "user", id, { targetUsername: target.username, certificateReference, reason });
-      const changed = await users.findOne({ _id: id });
-      res.json({ user: publicUser(changed) });
-    } catch { res.status(500).json({ error: "Unable to update CA verification status." }); }
   });
 
   app.patch("/api/users/:id", requireAuth, requireRole("Admin"), async (req, res) => {
@@ -247,7 +220,6 @@ function createAuth({ app, db, outlets }) {
         if (typeof req.body.designation !== "string" || !req.body.designation.trim() || req.body.designation.trim().length > 80) return res.status(400).json({ error: "Designation must be a non-empty string up to 80 characters." });
         update.designation = req.body.designation.trim();
       }
-      if (Object.prototype.hasOwnProperty.call(req.body, "caVerification")) return res.status(400).json({ error: "CA verification can only be recorded through the Admin verification endpoint." });
       if (req.body.role !== undefined) {
         if (!ROLES.includes(req.body.role)) return res.status(400).json({ error: "Invalid role." });
         update.role = req.body.role;
