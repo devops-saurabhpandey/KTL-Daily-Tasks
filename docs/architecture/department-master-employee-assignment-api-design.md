@@ -52,6 +52,8 @@ Department-wide visibility is not an automatic bypass of outlet scope, record-le
 
 Admin is a security role, not an organisational designation. Admin account access must remain governed by explicit endpoint permissions and must not be treated as MD/Director/AVP by inference. Legacy employees without a confirmed department/designation must not be auto-assigned or granted broader visibility.
 
+**Account department full-access restriction (newly confirmed):** Full access to the Account department is reserved exclusively for employees with the confirmed `CA` (Chartered Accountant) designation who are assigned to the Account department, and the `MD` designation. No other designation, including Admin, AVP, Director, Department Head or GM, receives Account full access by inference. Other Account employees receive only the specific least-privilege permissions needed for their assigned duties. “Full access” means the complete Account department operational scope, subject to authentication, audit logging, legal/statutory controls and explicit high-risk action approvals; it does not bypass immutable audit history or segregation-of-duties controls. A CA designation must be explicitly verified and recorded; do not infer it from a name, job title text or security role.
+
 Every endpoint must independently check security role, designation-based department scope, outlet assignment, record ownership/assignment, and any business-segment restrictions applicable to the operation.
 
 ## 4. Purpose-limited cross-department access
