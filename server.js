@@ -5,6 +5,16 @@ const { createAuth } = require("./auth");
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
+app.use("/api", (req, res, next) => {
+  if (!["POST", "PATCH", "PUT", "DELETE"].includes(req.method)) return next();
+  const origin = req.headers.origin;
+  if (origin) {
+    try { if (new URL(origin).host !== req.headers.host) return res.status(403).json({ error: "Cross-origin request blocked." }); }
+    catch { return res.status(403).json({ error: "Invalid request origin." }); }
+  }
+  if (req.headers["sec-fetch-site"] === "cross-site") return res.status(403).json({ error: "Cross-site request blocked." });
+  next();
+});
 app.use(express.static(path.join(__dirname, "public")));
 
 const PORT = process.env.PORT || 3000;
