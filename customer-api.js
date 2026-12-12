@@ -27,7 +27,10 @@ function registerCustomerRoutes({ app, db, auth, outlets }) {
         filter.$or = [
           { name: { $regex: pattern, $options: "i" } },
           { phone: { $regex: pattern, $options: "i" } },
-          { email: { $regex: pattern, $options: "i" } }
+          { email: { $regex: pattern, $options: "i" } },
+          { company: { $regex: pattern, $options: "i" } },
+          { vehicleNumber: { $regex: pattern, $options: "i" } },
+          { chassisNumber: { $regex: pattern, $options: "i" } }
         ];
       }
       if (req.query.division && DIVISIONS.includes(req.query.division)) filter.division = req.query.division;
