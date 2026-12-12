@@ -157,7 +157,7 @@ app.patch("/api/tasks/:id", (req, res, next) => requireAuth(req, res, next), asy
   } catch (e) { res.status(500).json({ error: "Unable to update task." }); }
 });
 
-app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+
 
 async function start() {
   if (MONGODB_URI) {
@@ -166,6 +166,7 @@ async function start() {
     const db = client.db(DB_NAME);
     tasks = db.collection("tasks");
     requireAuth = createAuth({ app, db });
+    app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
     await db.collection("users").createIndex({ username: 1 }, { unique: true });
     await db.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true });
     await db.collection("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
