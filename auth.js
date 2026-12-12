@@ -32,7 +32,13 @@ function clearSessionCookie(res) {
 function createAuth({ app, db, outlets }) {
   const users = db.collection("users");
   const sessions = db.collection("sessions");
+  const auditLogs = db.collection("audit_logs");
   const attempts = new Map();
+  async function recordAudit(actor, action, entityType, entityId, metadata = {}, ip = "") {
+    try {
+      await auditLogs.insertOne({ actorId: actor && actor._id ? String(actor._id) : null, actorUsername: actor && actor.username ? actor.username : "system", actorRole: actor && actor.role ? actor.role : "system", action, entityType, entityId: entityId ? String(entityId) : null, metadata, ip, createdAt: new Date() });
+    } catch { console.error("Audit log write failed for action:", action); }
+  }
 
   app.get("/api/auth/status", async (req, res) => {
     try { res.json({ configured: Boolean(await users.findOne({}, { projection: { _id: 1 } })) }); }
@@ -86,6 +92,7 @@ function createAuth({ app, db, outlets }) {
       const token = crypto.randomBytes(32).toString("base64url");
       await sessions.insertOne({ tokenHash: hashToken(token), userId: user._id, expiresAt: new Date(now + SESSION_TTL_MS), createdAt: new Date(now) });
       setSessionCookie(res, token);
+      await recordAudit(user, "login", "session", null, {}, ip);
       res.json({ success: true, user: publicUser(user) });
     } catch { res.status(500).json({ error: "Unable to sign in." }); }
   });
@@ -109,8 +116,10 @@ function createAuth({ app, db, outlets }) {
 
   app.post("/api/auth/logout", async (req, res) => {
     try {
+      const current = await resolveSession(req);
       const token = cookies(req)[COOKIE_NAME];
       if (token) await sessions.deleteOne({ tokenHash: hashToken(token) });
+      if (current) await recordAudit(current.user, "logout", "session", current.session._id, {}, req.ip || "");
       clearSessionCookie(res);
       res.json({ success: true });
     } catch { res.status(500).json({ error: "Unable to sign out." }); }
@@ -131,6 +140,13 @@ function createAuth({ app, db, outlets }) {
       next();
     };
   }
+
+  app.get("/api/audit-logs", requireAuth, requireRole("Admin"), async (req, res) => {
+    try {
+      const rows = await auditLogs.find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(200).toArray();
+      res.json(rows);
+    } catch { res.status(500).json({ error: "Unable to load audit logs." }); }
+  });
 
   app.get("/api/users", requireAuth, requireRole("Admin"), async (req, res) => {
     try {
@@ -154,6 +170,7 @@ function createAuth({ app, db, outlets }) {
       const passwordHash = await scrypt(password, salt);
       const record = { username, passwordHash: passwordHash.toString("hex"), salt: salt.toString("hex"), role, outlets: assigned, active: true, createdAt: new Date(), updatedAt: new Date() };
       const result = await users.insertOne(record);
+      await recordAudit(req.user, "employee_created", "user", result.insertedId, { username, role, outlets: assigned });
       res.status(201).json({ user: publicUser({ ...record, _id: result.insertedId }) });
     } catch (err) {
       if (err && err.code === 11000) return res.status(409).json({ error: "Username is already in use." });
@@ -198,6 +215,8 @@ function createAuth({ app, db, outlets }) {
       await users.updateOne({ _id: id }, { $set: update });
       if (update.active === false || update.passwordHash) await sessions.deleteMany({ userId: id });
       const changed = await users.findOne({ _id: id });
+      const safeChanges = { ...update }; delete safeChanges.passwordHash; delete safeChanges.salt;
+      await recordAudit(req.user, "employee_updated", "user", id, { targetUsername: target.username, changes: safeChanges });
       res.json({ user: publicUser(changed) });
     } catch { res.status(500).json({ error: "Unable to update employee account." }); }
   });
