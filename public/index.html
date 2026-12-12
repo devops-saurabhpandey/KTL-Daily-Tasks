@@ -43,7 +43,79 @@
 <section class="panel" style="margin-top:16px"><h2>Customer Tasks</h2><input class="search" id="search" placeholder="Search customer, phone, chassis, engine or vehicle number"><div class="actions" style="margin-top:0;margin-bottom:12px;flex-wrap:wrap"><button type="button" id="exportCsv" class="secondary">Export CSV</button><button type="button" id="exportExcel" class="secondary">Export Excel (.xlsx)</button></div><div id="tasks"><p class="empty">Loading tasks…</p></div></section>
 </main>
 <script>
-const $=id=>document.getElementById(id);let items=[];
+const $=id=>document.getElementById(id);let items=[];let currentUser=null;
+const main=$("main")||document.querySelector("main");
+const authPanel=document.createElement("section");authPanel.className="panel";authPanel.style.marginBottom="16px";authPanel.id="authPanel";
+main.insertBefore(authPanel,main.firstChild);
+const appSections=[...main.querySelectorAll(".stats,.panel:not(#authPanel)")];
+function showApp(yes){appSections.forEach(el=>el.hidden=!yes);authPanel.hidden=yes;}
+async function authRequest(url,body){const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Authentication failed.");return d}
+async function initAuth(){
+  showApp(false);
+  try{
+    const status=await api("/api/auth/status");
+    if(!status.configured){renderAuth("bootstrap");return}
+    try{const me=await api("/api/auth/me");currentUser=me.user;showApp(true);$("authPanel").hidden=true;load();addLogout();applyRoleUI();loadAdminPanel(currentUser)}
+    catch{renderAuth("login")}
+  }catch(e){authPanel.innerHTML='<h2>Sign-in unavailable</h2><p class="error">'+esc(e.message)+'</p>'}
+}
+function renderAuth(mode){
+  authPanel.hidden=false;
+  const setup=mode==="bootstrap";
+  authPanel.innerHTML='<h2>'+(setup?'Initial Admin Setup':'KTL Employee Login')+'</h2><p class="muted">'+(setup?'Create the first administrator account. The bootstrap secret is configured privately on the server.':'Sign in with your KTL account.')+'</p><form id="authForm"><div class="grid">'+(setup?'<div><label for="bootstrapSecret">Bootstrap Secret *</label><input id="bootstrapSecret" type="password" autocomplete="off" required></div>':'')+'<div><label for="authUsername">Username *</label><input id="authUsername" minlength="3" maxlength="40" autocomplete="username" required></div><div><label for="authPassword">Password *</label><input id="authPassword" type="password" minlength="12" maxlength="128" autocomplete="'+(setup?'new-password':'current-password')+'" required></div></div><div class="actions"><button type="submit">'+(setup?'Create Admin':'Sign In')+'</button></div><div id="authMessage" role="status"></div></form>';
+  $("authForm").addEventListener("submit",async e=>{
+    e.preventDefault();$("authMessage").textContent="Please wait…";$("authMessage").className="";
+    try{
+      if(setup){await authRequest("/api/auth/bootstrap",{secret:$("bootstrapSecret").value,username:$("authUsername").value,password:$("authPassword").value});renderAuth("login");$("authPanel").insertAdjacentHTML("beforeend",'<p class="ok">Admin account created. Please sign in.</p>')}
+      else{const result=await authRequest("/api/auth/login",{username:$("authUsername").value,password:$("authPassword").value});currentUser=result.user;showApp(true);authPanel.hidden=true;addLogout();applyRoleUI();await load();loadAdminPanel(currentUser)}
+    }catch(err){$("authMessage").textContent=err.message;$("authMessage").className="error"}
+  });
+}
+
+const OUTLET_NAMES=["Ramadevi","Chunniganj","Keshav Nagar","Kannauj","Shivraj pur","Bilhaur","Unnao","Fatehpur"];
+function applyRoleUI(){
+  const readOnly=currentUser&&currentUser.role==="Auditor";
+  $("taskForm").closest(".panel").hidden=Boolean(readOnly);
+}
+async function loadAdminPanel(user){
+  if(!user||user.role!=="Admin")return;
+  let panel=$("adminPanel");
+  if(!panel){panel=document.createElement("section");panel.id="adminPanel";panel.className="panel";panel.style.marginTop="16px";$("authPanel").after(panel)}
+  panel.hidden=false;
+  panel.innerHTML='<h2>Employee Accounts & Permissions</h2><p class="muted">Create employee logins and assign roles and outlets. Admin has access to every outlet; other roles are restricted to assigned outlets.</p><form id="employeeForm"><div class="grid"><div><label>Username *</label><input id="newUsername" minlength="3" maxlength="40" required></div><div><label>Temporary Password * (12+ characters)</label><input id="newPassword" type="password" minlength="12" maxlength="128" required></div><div><label>Role *</label><select id="newRole"><option>Manager</option><option>Executive</option><option>Auditor</option></select></div><div><label>Assigned Outlets *</label><select id="newOutlets" multiple size="4" required>'+OUTLET_NAMES.map(x=>'<option>'+esc(x)+'</option>').join("")+'</select><small class="muted">Select one or more outlets.</small></div></div><div class="actions"><button type="submit">Create Employee</button></div><div id="employeeMessage" role="status"></div></form><div id="employeeList" style="margin-top:16px">Loading employee accounts…</div><div class="actions"><button type="button" class="secondary" onclick="loadAuditLogs()">Refresh Audit History</button></div><h3 style="margin-top:22px">Recent Audit History</h3><div id="auditLogList" class="muted">Loading audit history…</div>';
+  $("employeeForm").addEventListener("submit",async e=>{
+    e.preventDefault();const outlets=[...$("newOutlets").selectedOptions].map(o=>o.value);
+    $("employeeMessage").textContent="Creating account…";
+    try{await api("/api/users",{method:"POST",body:JSON.stringify({username:$("newUsername").value,password:$("newPassword").value,role:$("newRole").value,outlets})});$("employeeForm").reset();$("employeeMessage").textContent="Employee account created.";$("employeeMessage").className="ok";await refreshEmployeeList();await loadAuditLogs()}
+    catch(err){$("employeeMessage").textContent=err.message;$("employeeMessage").className="error"}
+  });
+  await refreshEmployeeList();
+  await loadAuditLogs();
+}
+async function loadAuditLogs(){
+  const host=$("auditLogList");if(!host)return;
+  try{const rows=await api("/api/audit-logs");host.innerHTML=rows.length?rows.map(row=>'<article class="task"><strong>'+esc(row.action)+'</strong><div class="muted">'+esc(row.actorUsername)+' · '+esc(row.actorRole)+' · '+esc(row.entityType)+' · '+esc(row.entityId||"—")+'<br>'+esc(row.createdAt?new Date(row.createdAt).toLocaleString():"")+(row.metadata&&row.metadata.outlet?' · Outlet: '+esc(row.metadata.outlet):"")+'</div></article>').join(""):'<p class="empty">No audit events recorded yet.</p>'}catch(e){host.innerHTML='<p class="error">'+esc(e.message)+'</p>'}
+}
+async function refreshEmployeeList(){
+  const host=$("employeeList");if(!host)return;
+  try{
+    const users=await api("/api/users");
+    host.innerHTML=users.map(u=>'<article class="task"><strong>'+esc(u.username)+'</strong><div class="grid" style="margin-top:10px"><div><label>Role</label><select id="role-'+esc(u.id)+'">'+["Admin","Manager","Executive","Auditor"].map(role=>'<option '+(u.role===role?'selected':'')+'>'+role+'</option>').join("")+'</select></div><div><label>Assigned outlets</label><select id="outlets-'+esc(u.id)+'" multiple size="3">'+OUTLET_NAMES.map(name=>'<option '+((u.outlets||[]).includes(name)?'selected':'')+'>'+esc(name)+'</option>').join("")+'</select></div><div><label>Account status</label><select id="active-'+esc(u.id)+'"><option value="true" '+(u.active?'selected':'')+'>Active</option><option value="false" '+(!u.active?'selected':'')+'>Disabled</option></select></div><div><label>Reset password (optional)</label><input id="password-'+esc(u.id)+'" type="password" minlength="12" maxlength="128" placeholder="Leave blank to keep current"></div></div><div class="actions"><button type="button" class="secondary" onclick="saveEmployee(\''+esc(u.id)+'\')">Save Permissions</button></div></article>').join("")||'<p class="empty">No employee accounts yet.</p>';
+  }catch(e){host.innerHTML='<p class="error">'+esc(e.message)+'</p>'}
+}
+window.saveEmployee=async id=>{
+  const role=$("role-"+id).value,outlets=[...$("outlets-"+id).selectedOptions].map(o=>o.value),active=$("active-"+id).value==="true",password=$("password-"+id).value;
+  const body={role,outlets,active};if(password)body.password=password;
+  try{await api("/api/users/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify(body)});$("password-"+id).value="";await refreshEmployeeList();await loadAuditLogs();alert("Employee permissions updated.")}
+  catch(e){alert(e.message)}
+};
+
+function addLogout(){
+  if($("logoutBtn"))return;
+  const btn=document.createElement("button");btn.id="logoutBtn";btn.type="button";btn.textContent="Sign Out";btn.className="secondary";btn.style.cssText="position:fixed;right:12px;top:12px;width:auto;z-index:5";
+  btn.addEventListener("click",async()=>{try{await authRequest("/api/auth/logout",{});}finally{items=[];currentUser=null;btn.remove();const adminPanel=$("adminPanel");if(adminPanel)adminPanel.hidden=true;showApp(false);renderAuth("login")}});
+  document.body.appendChild(btn);
+}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(url,options={}){const r=await fetch(url,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
 function updateStats(){ $("total").textContent=items.length;$("platePending").textContent=items.filter(x=>x.numberPlateStatus!=="Received").length;$("rcPending").textContent=items.filter(x=>x.rcStatus!=="Received").length;}
@@ -51,17 +123,19 @@ function render(){
   const q=$("search").value.trim().toLowerCase();
   const filtered=items.filter(x=>[x.customerName,x.executiveName,x.outlet,x.phone,x.chassisNumber,x.engineNumber,x.vehicleNumber,x.vehicleType].some(v=>String(v||"").toLowerCase().includes(q)));
   $("tasks").innerHTML=filtered.length?filtered.map(x=>'<article class="task"><div class="task-head"><div><h3>'+esc(x.customerName)+'</h3><div class="muted">Outlet: '+esc(x.outlet||"—")+'<br>Ex-Showroom Price: ₹'+esc(Number(x.exShowroomPrice||0).toFixed(2))+'<br>Date: '+esc(x.taskDate?new Date(x.taskDate).toLocaleDateString("en-GB",{day:"2-digit",month:"2-digit",year:"numeric"}):"—")+'<br>Tax Amount: ₹'+esc(Number(x.taxAmount||0).toFixed(2))+'<br>Penalty: ₹'+esc(Number(x.penalty||0).toFixed(2))+'<br>Phone: '+esc(x.phone||"—")+'<br>Category: '+esc(x.vehicleType||"Private")+'<br>Vehicle: '+esc(x.vehicleNumber||"—")+'<br>Chassis: '+esc(x.chassisNumber||"—")+'<br>Engine: '+esc(x.engineNumber||"—")+'</div></div><button type="button" class="secondary" onclick="editTask(\''+x._id+'\')">Edit</button></div><div class="statuses"><label>Number Plate <select onchange="setStatus(\''+x._id+'\',\'numberPlateStatus\',this.value)"><option '+(x.numberPlateStatus==="Pending"?"selected":"")+'>Pending</option><option '+(x.numberPlateStatus==="Received"?"selected":"")+'>Received</option></select></label><label>Customer RC <select onchange="setStatus(\''+x._id+'\',\'rcStatus\',this.value)"><option '+(x.rcStatus==="Pending"?"selected":"")+' >Pending</option><option '+(x.rcStatus==="Received"?"selected":"")+' >Received</option></select></label></div><div class="muted">Created: '+esc(x.createdAt?new Date(x.createdAt).toLocaleDateString():"—")+'</div></article>').join(""):'<p class="empty">No tasks found. Add a customer task above.</p>';
+  if(currentUser&&currentUser.role==="Auditor"){$("tasks").querySelectorAll("button").forEach(button=>button.remove());$("tasks").querySelectorAll(".statuses select").forEach(select=>{const value=document.createElement("span");value.textContent=select.value;select.replaceWith(value)})}
   updateStats();
 }
 async function load(){try{items=await api("/api/tasks");render()}catch(e){$("tasks").innerHTML='<p class="error">'+esc(e.message)+'</p>';updateStats()}}
 $("taskForm").addEventListener("submit",async e=>{e.preventDefault();$("message").textContent="Saving…";$("message").className="";const id=$("taskId").value;const body={taskDate:$("taskDate").value,customerName:$("customerName").value,executiveName:$("executiveName").value,outlet:$("outlet").value,exShowroomPrice:Number($("exShowroomPrice").value||0),taxAmount:Number($("taxAmount").value||0),penalty:Number($("penalty").value||0),phone:$("phone").value,chassisNumber:$("chassisNumber").value,engineNumber:$("engineNumber").value,vehicleNumber:$("vehicleNumber").value,vehicleType:$("vehicleType").value,numberPlateStatus:$("numberPlateStatus").value,rcStatus:$("rcStatus").value};try{await api(id?"/api/tasks/"+encodeURIComponent(id):"/api/tasks",{method:id?"PATCH":"POST",body:JSON.stringify(body)});$("message").textContent="Task saved successfully."; $("message").className="ok";resetForm();await load()}catch(err){$("message").textContent=err.message;$("message").className="error"}});
 function exportRows(){const q=$("search").value.trim().toLowerCase();return items.filter(x=>[x.customerName,x.outlet,x.phone,x.chassisNumber,x.engineNumber,x.vehicleNumber].some(v=>String(v||"").toLowerCase().includes(q))).map(x=>({"Task Date":x.taskDate?new Date(x.taskDate).toLocaleDateString("en-GB"):"","Customer Name":x.customerName||"","Executive Name":x.executiveName||"","Outlet":x.outlet||"","Ex-Showroom Price (₹)":Number(x.exShowroomPrice||0),"Tax Amount (₹)":Number(x.taxAmount||0),"Penalty (₹)":Number(x.penalty||0),"Phone Number":x.phone||"","Chassis Number":x.chassisNumber||"","Engine Number":x.engineNumber||"","Vehicle Number":x.vehicleNumber||"","Vehicle Category":x.vehicleType||"Private","Number Plate Received":x.numberPlateStatus||"Pending","RC Received by Customer":x.rcStatus||"Pending","Created Date":x.createdAt?new Date(x.createdAt).toLocaleDateString("en-GB"):""}))}
 function downloadBlob(blob,filename){const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)}
-function exportCsv(){const rows=exportRows();if(!rows.length){alert("No tasks to export.");return}const keys=Object.keys(rows[0]);const csv=[keys,...rows.map(r=>keys.map(k=>r[k]))].map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\\r\\n");downloadBlob(new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8;"}),"ktl-daily-tasks.csv")}
+function exportCsv(){const rows=exportRows();if(!rows.length){alert("No tasks to export.");return}const keys=Object.keys(rows[0]);const csv=[keys,...rows.map(r=>keys.map(k=>r[k]))].map(row=>row.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\r\n");downloadBlob(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8;"}),"ktl-daily-tasks.csv")}
 function exportExcel(){const rows=exportRows();if(!rows.length){alert("No tasks to export.");return}if(!window.XLSX){alert("Excel export library could not load. Please use Export CSV.");return}const ws=XLSX.utils.json_to_sheet(rows);const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Customer Tasks");XLSX.writeFile(wb,"ktl-daily-tasks.xlsx")}
-$("exportCsv").addEventListener("click",exportCsv);$("exportExcel").addEventListener("click",exportExcel);\nfunction resetForm(){$("taskForm").reset();$("taskDate").value=new Date().toLocaleDateString("en-CA");$("taskId").value="";$("formTitle").textContent="Add Customer Task";$("saveBtn").textContent="Save Task";$("cancelBtn").hidden=true}
+$("exportCsv").addEventListener("click",exportCsv);$("exportExcel").addEventListener("click",exportExcel);
+function resetForm(){$("taskForm").reset();$("taskDate").value=new Date().toLocaleDateString("en-CA");$("taskId").value="";$("formTitle").textContent="Add Customer Task";$("saveBtn").textContent="Save Task";$("cancelBtn").hidden=true}
 window.editTask=id=>{const x=items.find(i=>i._id===id);if(!x)return;$("taskId").value=x._id;if(x.taskDate){const d=new Date(x.taskDate);$("taskDate").value=d.toISOString().slice(0,10)}else{$("taskDate").value=new Date().toISOString().slice(0,10)}for(const k of ["customerName","executiveName","outlet","exShowroomPrice","taxAmount","penalty","phone","chassisNumber","engineNumber","vehicleNumber","vehicleType","numberPlateStatus","rcStatus"])$(k).value=x[k]|| (k.endsWith("Status")?"Pending":"");$("formTitle").textContent="Edit Customer Task";$("saveBtn").textContent="Update Task";$("cancelBtn").hidden=false;window.scrollTo({top:0,behavior:"smooth"})};
 window.setStatus=async(id,key,value)=>{try{await api("/api/tasks/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({[key]:value})});await load()}catch(e){alert(e.message);await load()}};
-$("cancelBtn").addEventListener("click",resetForm);$("taskDate").value=new Date().toISOString().slice(0,10);$("search").addEventListener("input",render);load();
+$("cancelBtn").addEventListener("click",resetForm);$("taskDate").value=new Date().toISOString().slice(0,10);$("search").addEventListener("input",render);initAuth();
 </script>
 </body></html>

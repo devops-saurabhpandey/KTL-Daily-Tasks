@@ -4,11 +4,12 @@ services:
     container_name: ktl-daily-tasks-app
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       PORT: "3000"
       MONGODB_URI: "mongodb://mongo:27017"
       MONGODB_DB: "ktl_daily_tasks"
+      KTL_BOOTSTRAP_SECRET: ${KTL_BOOTSTRAP_SECRET:-}
       # WhatsApp Cloud API settings can be added locally in .env if needed.
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
       WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}

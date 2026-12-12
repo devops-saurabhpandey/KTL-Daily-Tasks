@@ -1,0 +1,28 @@
+name: KTL Daily Tasks CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, security/ktl-authentication-and-access-control-plan]
+permissions:
+  contents: read
+jobs:
+  syntax-check:
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    env:
+      KTL_TEST_MONGODB_URI: mongodb://localhost:27017
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - run: npm run check
+        env:
+          KTL_TEST_MONGODB_URI: mongodb://localhost:27017
+      - run: docker build --tag ktl-daily-tasks:ci .
