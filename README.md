@@ -6,22 +6,16 @@ A mobile-friendly customer vehicle task tracker for KTL. Tracks customer name, p
 1. Install Node.js 18 or newer.
 2. Run `npm install`.
 3. Set `MONGODB_URI` to your MongoDB connection string.
-4. Optional: set `MONGODB_DB=ktl_daily_tasks`.
-5. Run `npm start` and open `http://localhost:3000`.
+4. Set a private `KTL_BOOTSTRAP_SECRET` of at least 32 random characters for first-time Admin setup.
+5. Optional: set `MONGODB_DB=ktl_daily_tasks`.
+6. Run `npm start` and open `http://localhost:3000`.
 
-## Deploy on Render
-- Create a **Web Service** and connect this repository.
-- Runtime: Node.
-- Build command: `npm install`
-- Start command: `npm start`
-- Add environment variables:
-  - `MONGODB_URI`: MongoDB Atlas connection string
-  - `MONGODB_DB`: `ktl_daily_tasks` (optional)
-- Deploy, then check `/api/health`.
+## Self-hosted deployment
+Use the existing Docker Compose setup described in [SELF_HOSTING.md](SELF_HOSTING.md). It runs the app and MongoDB on infrastructure you control; MongoDB is not published as a host port.
 
 ## Important
 - The database must be reachable from the hosting service and the MongoDB database user needs appropriate read/write permissions.
-- This initial version has no login/authentication. Do not store sensitive customer data or expose the app publicly until authentication and access controls are added.
+- Login, employee roles, outlet-scoped task access, and initial Admin audit history are implemented on the open security PR. The PR is not merged or deployed. Do not expose the service publicly or enter real customer data until MongoDB-backed end-to-end tests, security review, backups, HTTPS, and restore verification are complete.
 - Do not put database credentials in source files or commit them to GitHub.
 
 ### First-time Admin setup
