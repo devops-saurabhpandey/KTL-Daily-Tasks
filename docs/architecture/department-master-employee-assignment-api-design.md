@@ -69,6 +69,16 @@ Department membership is still exactly one department per employee. However, som
 
 Implement this as a named permission such as `incentives.sales.read` (exact identifier subject to code review), evaluated server-side on incentive-specific endpoints or projections. Do not broaden the generic Sales department API scope to make HR access work.
 
+**Proposed read-only endpoint contract (not implemented):**
+- `GET /api/hr/incentives/sales-summary?from=YYYY-MM-DD&to=YYYY-MM-DD&outletId=...`
+- Permit only an authenticated user whose assigned department is HR and whose account has the explicit `incentives.sales.read` permission; AVP/Director/MD cross-department visibility does not automatically grant this HR-specific endpoint.
+- Apply the caller's assigned outlet scope on the server. An outlet filter may narrow that scope but must never expand it.
+- Return only employee identity needed for incentive attribution, sale/booking reference, outlet and business segment, transaction date, eligible net amount/units, target/achievement inputs, and finalized/cancelled/returned/reversed status. No customer phone, email, address, full customer profile, payment credentials or unrestricted sale document.
+- Read only finalized/approved source transactions for payable eligibility; cancelled, returned and reversed amounts/units must be excluded or adjusted according to the approved incentive policy. Keep an auditable calculation snapshot/version so later reversals can trigger recalculation.
+- Use bounded date ranges, pagination/aggregation limits, safe projections and audit each read with actor, period, outlet scope, result count and permission reason. Do not expose a generic Sales collection endpoint to HR.
+
+**Implementation dependency:** the current KTL codebase has no Sales transaction/booking API or canonical sales collection. The existing customer API and RTO tasks are not sales ledgers and must not be treated as a source of incentive truth. Therefore this endpoint cannot be safely implemented until the Sales module defines canonical transaction states, employee attribution, outlet/business-segment references, return/reversal handling and the incentive policy inputs. No placeholder sales data, new sales collection or guessed calculations should be created in this foundation change.
+
 ## 5. Department and outlet relationship
 
 Departments and outlets are many-to-many. A department can operate at many outlets; an outlet can host many departments. Model this using a separate `outlet_departments` relationship collection or a reviewed, consistently enforced `departmentIds` field on outlet records. Do not place city names in departments or department names in the outlet master.
