@@ -23,6 +23,7 @@ const MONGODB_URI = process.env.MONGODB_URI;
 const DB_NAME = process.env.MONGODB_DB || "ktl_daily_tasks";
 const OUTLETS = ["Ramadevi","Chunniganj","Keshav Nagar","Kannauj","Shivraj pur","Bilhaur","Unnao","Fatehpur"];
 let tasks;
+let auditLogs;
 let auth = { requireAuth: (req, res) => res.status(503).json({ error: "Authentication is unavailable until MongoDB is connected." }), requireRole: () => (req, res) => res.status(503).json({ error: "Authentication is unavailable." }) };
 
 
@@ -133,6 +134,7 @@ app.post("/api/tasks", (req, res, next) => auth.requireAuth(req, res, next), (re
       createdAt: now, updatedAt: now
     };
     const result = await tasks.insertOne(item);
+    try { await auditLogs.insertOne({ actorId: String(req.user._id), actorUsername: req.user.username, actorRole: req.user.role, action: "task_created", entityType: "task", entityId: String(result.insertedId), metadata: { outlet }, ip: req.ip || "", createdAt: new Date() }); } catch { console.error("Task audit log write failed: task_created"); }
     res.status(201).json({ ...item, _id: result.insertedId });
   } catch (e) { res.status(500).json({ error: "Unable to save task." }); }
 });
@@ -161,6 +163,7 @@ app.patch("/api/tasks/:id", (req, res, next) => auth.requireAuth(req, res, next)
     if (update.vehicleNumber) update.vehicleNumber = update.vehicleNumber.toUpperCase();
     update.updatedAt = new Date();
     await tasks.updateOne({ _id: taskId }, { $set: update });
+    try { await auditLogs.insertOne({ actorId: String(req.user._id), actorUsername: req.user.username, actorRole: req.user.role, action: "task_updated", entityType: "task", entityId: String(taskId), metadata: { outlet: update.outlet || existing.outlet, changedFields: Object.keys(update).filter(key => key !== "updatedAt") }, ip: req.ip || "", createdAt: new Date() }); } catch { console.error("Task audit log write failed: task_updated"); }
     let whatsapp = { sent: false, reason: "not_rc_transition" };
     if (existing.rcStatus !== "Received" && update.rcStatus === "Received") {
       try {
@@ -182,11 +185,14 @@ async function start() {
     await client.connect();
     const db = client.db(DB_NAME);
     tasks = db.collection("tasks");
+    auditLogs = db.collection("audit_logs");
     auth = createAuth({ app, db, outlets: OUTLETS });
     app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
     await db.collection("users").createIndex({ username: 1 }, { unique: true });
     await db.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true });
     await db.collection("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    await auditLogs.createIndex({ createdAt: -1 });
+    await auditLogs.createIndex({ actorId: 1, createdAt: -1 });
     await tasks.createIndex({ createdAt: -1 });
     console.log("MongoDB connected");
   } else {
