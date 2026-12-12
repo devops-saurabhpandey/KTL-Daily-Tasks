@@ -1,11 +1,19 @@
 const crypto = require("node:crypto");
+const { ObjectId } = require("mongodb");
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const COOKIE_NAME = "ktl_session";
+const ROLES = ["Admin", "Manager", "Executive", "Auditor"];
 const scrypt = (password, salt) => new Promise((resolve, reject) => {
   crypto.scrypt(password, salt, 64, (err, key) => err ? reject(err) : resolve(key));
 });
 const hashToken = value => crypto.createHash("sha256").update(value).digest("hex");
+const validUsername = value => /^[a-z0-9._-]{3,40}$/.test(value);
+const validPassword = value => typeof value === "string" && value.length >= 12 && value.length <= 128;
+const publicUser = user => ({
+  id: String(user._id), username: user.username, role: user.role,
+  outlets: Array.isArray(user.outlets) ? user.outlets : [], active: user.active !== false
+});
 
 function cookies(req) {
   return Object.fromEntries(String(req.headers.cookie || "").split(";").map(part => {
@@ -21,10 +29,22 @@ function clearSessionCookie(res) {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
   res.setHeader("Set-Cookie", `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}`);
 }
-function createAuth({ app, db }) {
+function createAuth({ app, db, outlets }) {
   const users = db.collection("users");
   const sessions = db.collection("sessions");
   const attempts = new Map();
+
+  app.use("/api", (req, res, next) => {
+    if (!["POST", "PATCH", "PUT", "DELETE"].includes(req.method)) return next();
+    const origin = req.headers.origin;
+    if (origin) {
+      try {
+        if (new URL(origin).host !== req.headers.host) return res.status(403).json({ error: "Cross-origin request blocked." });
+      } catch { return res.status(403).json({ error: "Invalid request origin." }); }
+    }
+    if (req.headers["sec-fetch-site"] === "cross-site") return res.status(403).json({ error: "Cross-site request blocked." });
+    next();
+  });
 
   app.get("/api/auth/status", async (req, res) => {
     try { res.json({ configured: Boolean(await users.findOne({}, { projection: { _id: 1 } })) }); }
@@ -41,15 +61,15 @@ function createAuth({ app, db }) {
       if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected)) return res.status(403).json({ error: "Invalid bootstrap secret." });
       if (await users.findOne({}, { projection: { _id: 1 } })) return res.status(409).json({ error: "Admin account is already configured." });
       const username = String(req.body.username || "").trim().toLowerCase();
-      const password = String(req.body.password || "");
-      if (!/^[a-z0-9._-]{3,40}$/.test(username)) return res.status(400).json({ error: "Username must be 3–40 characters (letters, numbers, dot, underscore or hyphen)." });
-      if (password.length < 12 || password.length > 128) return res.status(400).json({ error: "Password must be 12–128 characters." });
+      const password = req.body.password;
+      if (!validUsername(username)) return res.status(400).json({ error: "Username must be 3–40 characters (letters, numbers, dot, underscore or hyphen)." });
+      if (!validPassword(password)) return res.status(400).json({ error: "Password must be 12–128 characters." });
       const salt = crypto.randomBytes(16);
       const passwordHash = await scrypt(password, salt);
-      await users.insertOne({ username, passwordHash: passwordHash.toString("hex"), salt: salt.toString("hex"), role: "Admin", active: true, createdAt: new Date() });
+      await users.insertOne({ _id: "initial-admin", username, passwordHash: passwordHash.toString("hex"), salt: salt.toString("hex"), role: "Admin", outlets: [], active: true, createdAt: new Date(), updatedAt: new Date() });
       res.status(201).json({ success: true, message: "Admin created. Sign in to continue." });
     } catch (err) {
-      if (err && err.code === 11000) return res.status(409).json({ error: "Username is already in use." });
+      if (err && err.code === 11000) return res.status(409).json({ error: "Admin account is already configured or username is in use." });
       res.status(500).json({ error: "Unable to complete initial setup." });
     }
   });
@@ -60,10 +80,12 @@ function createAuth({ app, db }) {
     const state = attempts.get(ip) || { count: 0, until: now + 15 * 60 * 1000 };
     if (now > state.until) { state.count = 0; state.until = now + 15 * 60 * 1000; }
     if (state.count >= 10) return res.status(429).json({ error: "Too many sign-in attempts. Try again in 15 minutes." });
-    state.count += 1; attempts.set(ip, state);
+    state.count += 1;
+    if (attempts.size > 5000) for (const [key, value] of attempts) if (now > value.until) attempts.delete(key);
+    attempts.set(ip, state);
     try {
       const username = String(req.body.username || "").trim().toLowerCase();
-      const password = String(req.body.password || "");
+      const password = typeof req.body.password === "string" ? req.body.password : "";
       const user = await users.findOne({ username, active: true });
       let valid = false;
       if (user && user.salt && user.passwordHash) {
@@ -76,7 +98,7 @@ function createAuth({ app, db }) {
       const token = crypto.randomBytes(32).toString("base64url");
       await sessions.insertOne({ tokenHash: hashToken(token), userId: user._id, expiresAt: new Date(now + SESSION_TTL_MS), createdAt: new Date(now) });
       setSessionCookie(res, token);
-      res.json({ success: true, user: { username: user.username, role: user.role } });
+      res.json({ success: true, user: publicUser(user) });
     } catch { res.status(500).json({ error: "Unable to sign in." }); }
   });
 
@@ -85,7 +107,7 @@ function createAuth({ app, db }) {
     if (!token) return null;
     const session = await sessions.findOne({ tokenHash: hashToken(token), expiresAt: { $gt: new Date() } });
     if (!session) return null;
-    const user = await users.findOne({ _id: session.userId, active: true }, { projection: { username: 1, role: 1 } });
+    const user = await users.findOne({ _id: session.userId, active: true });
     return user ? { user, session } : null;
   }
 
@@ -93,7 +115,7 @@ function createAuth({ app, db }) {
     try {
       const current = await resolveSession(req);
       if (!current) return res.status(401).json({ error: "Authentication required." });
-      res.json({ user: { username: current.user.username, role: current.user.role } });
+      res.json({ user: publicUser(current.user) });
     } catch { res.status(500).json({ error: "Unable to check session." }); }
   });
 
@@ -106,13 +128,88 @@ function createAuth({ app, db }) {
     } catch { res.status(500).json({ error: "Unable to sign out." }); }
   });
 
-  return async function requireAuth(req, res, next) {
+  async function requireAuth(req, res, next) {
     try {
       const current = await resolveSession(req);
       if (!current) return res.status(401).json({ error: "Authentication required." });
       req.user = current.user;
       next();
     } catch { res.status(500).json({ error: "Unable to verify session." }); }
-  };
+  }
+  function requireRole(...roles) {
+    return (req, res, next) => {
+      if (!req.user) return res.status(401).json({ error: "Authentication required." });
+      if (!roles.includes(req.user.role)) return res.status(403).json({ error: "You do not have permission to perform this action." });
+      next();
+    };
+  }
+
+  app.get("/api/users", requireAuth, requireRole("Admin"), async (req, res) => {
+    try {
+      const rows = await users.find({}, { projection: { passwordHash: 0, salt: 0 } }).sort({ createdAt: -1 }).toArray();
+      res.json(rows.map(publicUser));
+    } catch { res.status(500).json({ error: "Unable to load employee accounts." }); }
+  });
+
+  app.post("/api/users", requireAuth, requireRole("Admin"), async (req, res) => {
+    try {
+      const username = String(req.body.username || "").trim().toLowerCase();
+      const password = req.body.password;
+      const role = req.body.role;
+      const assigned = req.body.outlets;
+      if (!validUsername(username)) return res.status(400).json({ error: "Username must be 3–40 characters." });
+      if (!validPassword(password)) return res.status(400).json({ error: "Password must be 12–128 characters." });
+      if (!ROLES.includes(role) || role === "Admin") return res.status(400).json({ error: "New employee role must be Manager, Executive or Auditor." });
+      if (!Array.isArray(assigned) || assigned.some(name => !outlets.includes(name)) || new Set(assigned).size !== assigned.length) return res.status(400).json({ error: "Choose valid, non-duplicate assigned outlets." });
+      if (role !== "Admin" && assigned.length === 0) return res.status(400).json({ error: "Assign at least one outlet." });
+      const salt = crypto.randomBytes(16);
+      const passwordHash = await scrypt(password, salt);
+      const record = { username, passwordHash: passwordHash.toString("hex"), salt: salt.toString("hex"), role, outlets: assigned, active: true, createdAt: new Date(), updatedAt: new Date() };
+      const result = await users.insertOne(record);
+      res.status(201).json({ user: publicUser({ ...record, _id: result.insertedId }) });
+    } catch (err) {
+      if (err && err.code === 11000) return res.status(409).json({ error: "Username is already in use." });
+      res.status(500).json({ error: "Unable to create employee account." });
+    }
+  });
+
+  app.patch("/api/users/:id", requireAuth, requireRole("Admin"), async (req, res) => {
+    try {
+      const rawId = req.params.id;
+      const id = rawId === "initial-admin" ? rawId : (ObjectId.isValid(rawId) ? new ObjectId(rawId) : null);
+      if (!id) return res.status(400).json({ error: "Invalid employee ID." });
+      const target = await users.findOne({ _id: id });
+      if (!target) return res.status(404).json({ error: "Employee account not found." });
+      if (String(req.user._id) === String(target._id) && (req.body.active === false || (req.body.role && req.body.role !== "Admin"))) return res.status(400).json({ error: "You cannot disable or demote your own administrator account." });
+      const update = {};
+      if (req.body.role !== undefined) {
+        if (!ROLES.includes(req.body.role)) return res.status(400).json({ error: "Invalid role." });
+        update.role = req.body.role;
+      }
+      if (req.body.outlets !== undefined) {
+        if (!Array.isArray(req.body.outlets) || req.body.outlets.some(name => !outlets.includes(name)) || new Set(req.body.outlets).size !== req.body.outlets.length) return res.status(400).json({ error: "Choose valid, non-duplicate assigned outlets." });
+        if ((update.role || target.role) !== "Admin" && req.body.outlets.length === 0) return res.status(400).json({ error: "Assign at least one outlet." });
+        update.outlets = req.body.outlets;
+      }
+      if (req.body.active !== undefined) {
+        if (typeof req.body.active !== "boolean") return res.status(400).json({ error: "Active must be true or false." });
+        update.active = req.body.active;
+      }
+      if (req.body.password !== undefined) {
+        if (!validPassword(req.body.password)) return res.status(400).json({ error: "Password must be 12–128 characters." });
+        const salt = crypto.randomBytes(16);
+        update.salt = salt.toString("hex");
+        update.passwordHash = (await scrypt(req.body.password, salt)).toString("hex");
+      }
+      if (!Object.keys(update).length) return res.status(400).json({ error: "No supported account changes supplied." });
+      update.updatedAt = new Date();
+      await users.updateOne({ _id: id }, { $set: update });
+      if (update.active === false || update.passwordHash) await sessions.deleteMany({ userId: id });
+      const changed = await users.findOne({ _id: id });
+      res.json({ user: publicUser(changed) });
+    } catch { res.status(500).json({ error: "Unable to update employee account." }); }
+  });
+
+  return { requireAuth, requireRole };
 }
-module.exports = { createAuth };
+module.exports = { createAuth, ROLES };
