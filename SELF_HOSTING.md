@@ -32,13 +32,12 @@ For access from outside your home/office, set up a secure HTTPS tunnel or VPN on
 ## WhatsApp
 If you configure WhatsApp Cloud API, copy `.env.example` to `.env`, enter credentials locally, and keep `.env` private. Never paste access tokens into chat or commit them to GitHub. A valid approved template and customer opt-in may be required.
 
-
-## Encrypted MongoDB backup and restore
+## Authenticated encrypted MongoDB backup and restore
 
 The backup utility uses the existing self-hosted MongoDB database. It does not send data to an external cloud service.
 
 ### Prerequisites
-Install MongoDB Database Tools (`mongodump`, `mongorestore`), `mongosh`, and OpenSSL on the trusted host that can reach the MongoDB service.
+Install MongoDB Database Tools (`mongodump`, `mongorestore`), `mongosh`, and GnuPG (`gpg`) on the trusted host that can reach the MongoDB service.
 
 Set these variables in the shell session (do not put secrets in Git or chat):
 - `MONGODB_URI`: private MongoDB connection URI.
@@ -50,17 +49,17 @@ Set these variables in the shell session (do not put secrets in Git or chat):
 export MONGODB_URI='mongodb://127.0.0.1:27017'
 export MONGODB_DB='ktl_daily_tasks'
 read -rsp 'Backup passphrase: ' KTL_BACKUP_PASSPHRASE; export KTL_BACKUP_PASSPHRASE; echo
-bash scripts/backup-restore.sh backup /secure-backup-path/ktl-daily.archive.gz.enc
+bash scripts/backup-restore.sh backup /secure-backup-path/ktl-daily.archive.gz.gpg
 unset KTL_BACKUP_PASSPHRASE
 ```
 
-The utility streams `mongodump --archive --gzip` through OpenSSL AES-256-CBC with PBKDF2 (600,000 iterations), writes a restrictive file, refuses to overwrite an existing output, and removes incomplete temporary output on failure. Keep the encryption passphrase separately. Store a second encrypted copy on a separate access-controlled device; never commit backups to GitHub.
+The utility streams `mongodump --archive --gzip` through GnuPG symmetric AES-256 encryption with OpenPGP integrity protection (MDC), writes a restrictive file, refuses to overwrite an existing output, and removes incomplete temporary output on failure. GnuPG verifies the integrity protection during decryption; corrupted or modified backup data is rejected before it can be restored. Keep the encryption passphrase separately. Store a second encrypted copy on a separate access-controlled device; never commit backups to GitHub.
 
 ### Restore drill (non-destructive)
 Restore into a new, empty database first; the utility refuses to use the source database or a target containing collections. It does not use `--drop`.
 ```bash
 read -rsp 'Backup passphrase: ' KTL_BACKUP_PASSPHRASE; export KTL_BACKUP_PASSPHRASE; echo
-bash scripts/backup-restore.sh restore /secure-backup-path/ktl-daily.archive.gz.enc ktl_daily_tasks_restore_check
+bash scripts/backup-restore.sh restore /secure-backup-path/ktl-daily.archive.gz.gpg ktl_daily_tasks_restore_check
 unset KTL_BACKUP_PASSPHRASE
 ```
 
