@@ -1,5 +1,6 @@
 const crypto = require("node:crypto");
 const { ObjectId } = require("mongodb");
+const { normalizeAssignedOutlets } = require("./outlet-compatibility");
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const COOKIE_NAME = "ktl_session";
@@ -164,13 +165,14 @@ function createAuth({ app, db, outlets }) {
       if (!validUsername(username)) return res.status(400).json({ error: "Username must be 3–40 characters." });
       if (!validPassword(password)) return res.status(400).json({ error: "Password must be 12–128 characters." });
       if (!ROLES.includes(role) || role === "Admin") return res.status(400).json({ error: "New employee role must be Manager, Executive or Auditor." });
-      if (!Array.isArray(assigned) || assigned.some(name => !outlets.includes(name)) || new Set(assigned).size !== assigned.length) return res.status(400).json({ error: "Choose valid, non-duplicate assigned outlets." });
-      if (role !== "Admin" && assigned.length === 0) return res.status(400).json({ error: "Assign at least one outlet." });
+      const normalizedAssigned = await normalizeAssignedOutlets(db, assigned, outlets);
+      if (!normalizedAssigned) return res.status(400).json({ error: "Choose active, valid, non-duplicate assigned outlets." });
+      if (role !== "Admin" && normalizedAssigned.length === 0) return res.status(400).json({ error: "Assign at least one outlet." });
       const salt = crypto.randomBytes(16);
       const passwordHash = await scrypt(password, salt);
-      const record = { username, passwordHash: passwordHash.toString("hex"), salt: salt.toString("hex"), role, outlets: assigned, active: true, createdAt: new Date(), updatedAt: new Date() };
+      const record = { username, passwordHash: passwordHash.toString("hex"), salt: salt.toString("hex"), role, outlets: normalizedAssigned, active: true, createdAt: new Date(), updatedAt: new Date() };
       const result = await users.insertOne(record);
-      await recordAudit(req.user, "employee_created", "user", result.insertedId, { username, role, outlets: assigned });
+      await recordAudit(req.user, "employee_created", "user", result.insertedId, { username, role, outlets: normalizedAssigned });
       res.status(201).json({ user: publicUser({ ...record, _id: result.insertedId }) });
     } catch (err) {
       if (err && err.code === 11000) return res.status(409).json({ error: "Username is already in use." });
@@ -196,9 +198,10 @@ function createAuth({ app, db, outlets }) {
         update.role = req.body.role;
       }
       if (req.body.outlets !== undefined) {
-        if (!Array.isArray(req.body.outlets) || req.body.outlets.some(name => !outlets.includes(name)) || new Set(req.body.outlets).size !== req.body.outlets.length) return res.status(400).json({ error: "Choose valid, non-duplicate assigned outlets." });
-        if ((update.role || target.role) !== "Admin" && req.body.outlets.length === 0) return res.status(400).json({ error: "Assign at least one outlet." });
-        update.outlets = req.body.outlets;
+        const normalizedAssigned = await normalizeAssignedOutlets(db, req.body.outlets, outlets);
+        if (!normalizedAssigned) return res.status(400).json({ error: "Choose active, valid, non-duplicate assigned outlets." });
+        if ((update.role || target.role) !== "Admin" && normalizedAssigned.length === 0) return res.status(400).json({ error: "Assign at least one outlet." });
+        update.outlets = normalizedAssigned;
       }
       if (req.body.active !== undefined) {
         if (typeof req.body.active !== "boolean") return res.status(400).json({ error: "Active must be true or false." });
