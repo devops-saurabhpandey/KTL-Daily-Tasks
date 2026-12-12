@@ -1,10 +1,10 @@
 # KTL Department Master and Employee Assignment — API Design
 
-**Status:** Department Master and versioned Outlet–Department API are implemented on the Draft PR branch. KTL has confirmed one department per employee and designation-based department visibility. This document records the approved policy; employee assignment and authorization enforcement remain unimplemented until the API and route-level tests are completed. No department records are seeded and no employee accounts are changed.
+**Status:** Department Master, versioned Outlet–Department API, and employee create/update fields for one department plus designation are implemented on the Draft PR branch. Department-level visibility and the complete Account operational module remain pending. No department records are seeded and no existing employee accounts are changed.
 
 ## 1. Current code audit
 
-- `auth.js` currently exposes employee `role` and `outlets` in `publicUser`; employee create/update validates and stores outlet assignments, but has no department assignment.
+- `auth.js` exposes employee `role`, `departmentId`, `designation` and `outlets` in `publicUser`; employee create/update validates and stores one department assignment separately from outlet assignments.
 - Roles currently include Admin, Manager, Executive and Auditor. These are security roles, not departments.
 - Employee account mutations are Admin-only. The current `users` collection is the employee identity/account store.
 - `server.js` still has a legacy hard-coded outlet allow-list. The Outlet Master compatibility layer accepts approved master matches and legacy fallback values; the actual historical list has not been reconciled with the user's new outlet examples.
@@ -103,7 +103,7 @@ All routes below are proposals, not implemented endpoints:
 - `PATCH /api/departments/:id`: implemented Admin-only display-name/description/active changes; stable code is immutable.
 - `GET /api/outlets/:id/departments`: implemented; returns active department relationships for an outlet, subject to outlet access.
 - `PUT /api/outlets/:id/departments`: implemented Admin-only replacement with validated IDs and required `expectedVersion`; stale writes return HTTP 409.
-- Employee department assignment and designation-based visibility are approved policy but not yet implemented. Planned employee create/update fields are one `departmentId` and a controlled `designation`; reject `departmentIds` arrays and unknown designations.
+- Employee create/update accepts one `departmentId` and a separate `designation`; `departmentIds` arrays are not accepted. Department-level visibility enforcement remains a separate pending implementation.
 - `POST /api/users` and `PATCH /api/users/:id`: accept department assignment only after the department and outlet relationship are validated; preserve old request compatibility during transition.
 - `GET /api/users`: Admin-only employee account list must return safe public fields, including department display values/IDs, never password hashes, salts or session tokens.
 
