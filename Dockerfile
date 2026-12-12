@@ -7,6 +7,7 @@ COPY server.js ./
 COPY auth.js ./
 COPY access-control.js ./
 COPY customer-api.js ./
+COPY outlets-api.js ./
 COPY public ./public
 EXPOSE 3000
 CMD ["npm", "start"]
