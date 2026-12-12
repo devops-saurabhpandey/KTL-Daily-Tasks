@@ -98,3 +98,26 @@ Implemented on the existing security branch (not merged or deployed):
 - Docker image now copies the authentication module. A GitHub Actions syntax-check workflow was added.
 
 Not yet implemented or verified: employee account administration, role permissions, outlet-level authorization, comprehensive automated security/integration tests, production HTTPS/reverse-proxy configuration, operational backup/restore, and deployment. This is an authentication foundation only—not production-ready. Keep the service private and do not enter real customer data until remaining release gates are complete.
+
+## Employee accounts and role-based access — implementation progress
+
+The existing security branch now includes an initial employee-account workflow:
+
+- Admin can create employee usernames and temporary passwords, assign one of three non-admin roles, and choose one or more KTL outlets.
+- Admin can change an employee's role, assigned outlets, active/disabled state, and reset their password.
+- Passwords use per-account random salts and scrypt hashes. Password hashes and salts are excluded from employee-list API responses.
+- Disabling an account or resetting its password revokes that account's active sessions. Role and outlet changes take effect on the next authenticated request.
+- At least one active Admin account must remain.
+- Admin can access all outlets. Manager and Executive can create/update tasks only within assigned outlets. Auditor can read/export tasks for assigned outlets but cannot create or update them.
+- API-side authorization is enforced independently of the browser UI. Cross-origin and cross-site write requests are rejected.
+- Added Node built-in unit tests for role middleware and one-time Admin bootstrap, plus browser inline-script syntax validation in CI.
+
+Role matrix:
+| Role | View tasks | Create/update tasks | Manage employees | Outlet scope |
+| --- | --- | --- | --- | --- |
+| Admin | Yes | Yes | Yes | All |
+| Manager | Yes | Yes | No | Assigned |
+| Executive | Yes | Yes | No | Assigned |
+| Auditor | Yes | No | No | Assigned |
+
+This remains a staged implementation, not a production release. Full end-to-end tests against a disposable MongoDB instance, security review, audit-log coverage, backup/restore verification, HTTPS/reverse-proxy review, and deployment validation are still outstanding. Keep the service private and do not enter real customer data until those gates pass.
