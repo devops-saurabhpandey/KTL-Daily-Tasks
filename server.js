@@ -179,25 +179,36 @@ app.patch("/api/tasks/:id", (req, res, next) => auth.requireAuth(req, res, next)
 
 
 
+async function configureDatabase(db) {
+  tasks = db.collection("tasks");
+  auditLogs = db.collection("audit_logs");
+  auth = createAuth({ app, db, outlets: OUTLETS });
+  app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+  await db.collection("users").createIndex({ username: 1 }, { unique: true });
+  await db.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true });
+  await db.collection("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+  await auditLogs.createIndex({ createdAt: -1 });
+  await auditLogs.createIndex({ actorId: 1, createdAt: -1 });
+  await tasks.createIndex({ createdAt: -1 });
+  return app;
+}
+
 async function start() {
+  let client = null;
   if (MONGODB_URI) {
-    const client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
+    client = new MongoClient(MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
     await client.connect();
-    const db = client.db(DB_NAME);
-    tasks = db.collection("tasks");
-    auditLogs = db.collection("audit_logs");
-    auth = createAuth({ app, db, outlets: OUTLETS });
-    app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
-    await db.collection("users").createIndex({ username: 1 }, { unique: true });
-    await db.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true });
-    await db.collection("sessions").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
-    await auditLogs.createIndex({ createdAt: -1 });
-    await auditLogs.createIndex({ actorId: 1, createdAt: -1 });
-    await tasks.createIndex({ createdAt: -1 });
+    await configureDatabase(client.db(DB_NAME));
     console.log("MongoDB connected");
   } else {
     console.warn("MONGODB_URI is not set; API will report database unavailable.");
   }
-  app.listen(PORT, "0.0.0.0", () => console.log(`KTL Daily Tasks listening on ${PORT}`));
+  const server = app.listen(PORT, "0.0.0.0", () => console.log(`KTL Daily Tasks listening on ${PORT}`));
+  return { server, client };
 }
-start().catch(err => { console.error("Startup failed:", err.message); process.exit(1); });
+
+if (require.main === module) {
+  start().catch(err => { console.error("Startup failed:", err.message); process.exit(1); });
+}
+
+module.exports = { app, configureDatabase, OUTLETS };
