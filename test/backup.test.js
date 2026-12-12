@@ -13,13 +13,13 @@ function fixture() {
   fs.mkdirSync(bin);
   const mock = (name, source) => {
     const file = path.join(bin, name);
-    fs.writeFileSync(file, "#!/usr/bin/env bash\nset -e\n" + source + "\n");
+    fs.writeFileSync(file, "#!/usr/bin/env bash\\nset -e\\n" + source + "\\n");
     fs.chmodSync(file, 0o700);
   };
   mock("mongodump", 'printf "mock-dump-data"');
   mock("mongorestore", 'cat > "$KTL_MOCK_RESTORE_CAPTURE"');
   mock("mongosh", '[[ "${KTL_MOCK_TARGET_EMPTY:-yes}" == "yes" ]]');
-  mock("openssl", 'mode="encrypt"; input=""; output=""; while (($#)); do case "$1" in -d) mode="decrypt";; -in) input="$2"; shift;; -out) output="$2"; shift;; esac; shift; done; if [[ "$mode" == "decrypt" ]]; then cat "$input"; else cat > "$output"; fi');
+  mock("gpg", 'mode="encrypt"; output=""; input=""; while (($#)); do case "$1" in --decrypt) mode="decrypt";; --output) output="$2"; shift;; --passphrase-fd) shift;; --cipher-algo|--s2k-mode|--s2k-count) shift;; --batch|--yes|--pinentry-mode|--force-mdc|--symmetric) ;; esac; shift; done; if [[ "$mode" == "decrypt" ]]; then cat "$input"; else cat > "$output"; fi');
   const env = {
     ...process.env,
     PATH: bin + path.delimiter + process.env.PATH,
@@ -32,10 +32,10 @@ function fixture() {
   return { root, env, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
-test("backup creates a new encrypted archive and refuses overwrite", () => {
+test("backup creates a new authenticated encrypted archive and refuses overwrite", () => {
   const f = fixture();
   try {
-    const output = path.join(f.root, "backup.archive.gz.enc");
+    const output = path.join(f.root, "backup.archive.gz.gpg");
     execFileSync("bash", [script, "backup", output], { env: f.env });
     assert.equal(fs.readFileSync(output, "utf8"), "mock-dump-data");
     assert.throws(() => execFileSync("bash", [script, "backup", output], { env: f.env }));
@@ -45,7 +45,7 @@ test("backup creates a new encrypted archive and refuses overwrite", () => {
 test("restore targets an empty separate database and does not drop existing data", () => {
   const f = fixture();
   try {
-    const input = path.join(f.root, "backup.archive.gz.enc");
+    const input = path.join(f.root, "backup.archive.gz.gpg");
     fs.writeFileSync(input, "encrypted-mock-data");
     execFileSync("bash", [script, "restore", input, "ktl_test_restore"], { env: f.env });
     assert.equal(fs.readFileSync(f.env.KTL_MOCK_RESTORE_CAPTURE, "utf8"), "encrypted-mock-data");
@@ -61,7 +61,7 @@ test("restore targets an empty separate database and does not drop existing data
 test("restore refuses missing backup files", () => {
   const f = fixture();
   try {
-    const result = spawnSync("bash", [script, "restore", path.join(f.root, "missing.enc")], { env: f.env, encoding: "utf8" });
+    const result = spawnSync("bash", [script, "restore", path.join(f.root, "missing.gpg")], { env: f.env, encoding: "utf8" });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /existing encrypted backup/);
   } finally { f.cleanup(); }
