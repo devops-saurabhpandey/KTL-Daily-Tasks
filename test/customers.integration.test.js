@@ -49,17 +49,24 @@ test("shared customer API validates data and enforces role/outlet scope", { skip
       assert.equal((await call("/api/customers")).status, 401);
       assert.equal((await call("/api/customers", { method: "POST", body: JSON.stringify({ name: "No Outlet" }) }, managerCookie)).status, 400);
       assert.equal((await call("/api/customers", { method: "POST", body: JSON.stringify({ name: "Bad Email", email: "bad", outlet: "Ramadevi", division: "Arena" }) }, managerCookie)).status, 400);
+      assert.equal((await call("/api/customers", { method: "POST", body: JSON.stringify({ name: "Bad Value", value: -1, outlet: "Ramadevi", division: "Arena" }) }, managerCookie)).status, 400);
     });
 
     let customerId;
     await t.test("Manager creates customer in assigned outlet and audit event is written", async () => {
       const created = await call("/api/customers", { method: "POST", body: JSON.stringify({
-        name: "Integration Customer", phone: "+91 9876543210", email: "customer@example.test",
-        outlet: "Ramadevi", division: "Arena", status: "Lead", source: "Walk-in"
+        name: "Integration Customer", phone: "+91 9876543210", email: "customer@example.test", company: "KTL",
+        vehicleNumber: "up78ab1234", chassisNumber: "CHASSIS-001", value: 450000, next: "2026-12-20",
+        outlet: "Ramadevi", division: "Arena", status: "New Lead", source: "Walk-in"
       }) }, managerCookie);
       assert.equal(created.status, 201);
       customerId = String(created.body._id);
       assert.equal(created.body.division, "Arena");
+      assert.equal(created.body.status, "New Lead");
+      assert.equal(created.body.vehicleNumber, "UP78AB1234");
+      assert.equal(created.body.chassisNumber, "CHASSIS-001");
+      assert.equal(created.body.value, 450000);
+      assert.equal(created.body.next, "2026-12-20");
       assert.ok(await db.collection("audit_logs").findOne({ action: "customer_created", entityId: customerId }));
       const denied = await call("/api/customers", { method: "POST", body: JSON.stringify({
         name: "Outside Outlet", outlet: "Chunniganj", division: "Nexa"
@@ -83,9 +90,10 @@ test("shared customer API validates data and enforces role/outlet scope", { skip
     });
 
     await t.test("Manager can update allowed fields but cannot move a customer outside scope", async () => {
-      const updated = await call("/api/customers/" + customerId, { method: "PATCH", body: JSON.stringify({ status: "Customer", division: "Insurance" }) }, managerCookie);
+      const updated = await call("/api/customers/" + customerId, { method: "PATCH", body: JSON.stringify({ status: "Converted", division: "Insurance", value: 500000 }) }, managerCookie);
       assert.equal(updated.status, 200);
-      assert.equal(updated.body.status, "Customer");
+      assert.equal(updated.body.status, "Converted");
+      assert.equal(updated.body.value, 500000);
       assert.ok(await db.collection("audit_logs").findOne({ action: "customer_updated", entityId: customerId }));
       const denied = await call("/api/customers/" + customerId, { method: "PATCH", body: JSON.stringify({ outlet: "Chunniganj" }) }, managerCookie);
       assert.equal(denied.status, 403);
