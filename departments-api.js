@@ -1,7 +1,10 @@
 const { ObjectId } = require("mongodb");
 
-function clean(value, max = 120) {
-  return typeof value === "string" ? value.trim().slice(0, max) : "";
+function clean(value) {
+  return typeof value === "string" ? value.trim() : "";
+}
+function isBoundedString(value, max) {
+  return typeof value === "string" && value.trim().length <= max;
 }
 function normalize(value) {
   return clean(value, 120).toLocaleLowerCase("en");
@@ -39,9 +42,13 @@ function registerDepartmentRoutes({ app, db, auth }) {
     try {
       const allowed = ["code", "name", "description"];
       if (Object.keys(req.body || {}).some(key => !allowed.includes(key))) return res.status(400).json({ error: "Unsupported department field." });
-      const code = clean(req.body.code, 40).toUpperCase();
+      if (!isBoundedString(req.body.code, 40) || !isBoundedString(req.body.name, 120) ||
+          (req.body.description !== undefined && !isBoundedString(req.body.description, 500))) {
+        return res.status(400).json({ error: "Department code, name or description exceeds its allowed length or has an invalid type." });
+      }
+      const code = clean(req.body.code).toUpperCase();
       const name = clean(req.body.name);
-      const description = clean(req.body.description, 500);
+      const description = req.body.description === undefined ? "" : clean(req.body.description);
       if (!/^[A-Z][A-Z0-9_]{1,39}$/.test(code)) return res.status(400).json({ error: "Department code must be 2–40 uppercase letters, numbers or underscores." });
       if (!name) return res.status(400).json({ error: "Department name is required." });
       const now = new Date();
@@ -69,11 +76,15 @@ function registerDepartmentRoutes({ app, db, auth }) {
       if (!existing) return res.status(404).json({ error: "Department not found." });
       const update = {};
       if (req.body.name !== undefined) {
+        if (!isBoundedString(req.body.name, 120)) return res.status(400).json({ error: "Department name must be a string of at most 120 characters." });
         update.name = clean(req.body.name);
         if (!update.name) return res.status(400).json({ error: "Department name is required." });
         update.nameNormalized = normalize(update.name);
       }
-      if (req.body.description !== undefined) update.description = clean(req.body.description, 500);
+      if (req.body.description !== undefined) {
+        if (!isBoundedString(req.body.description, 500)) return res.status(400).json({ error: "Department description must be a string of at most 500 characters." });
+        update.description = clean(req.body.description);
+      }
       if (req.body.active !== undefined) {
         if (typeof req.body.active !== "boolean") return res.status(400).json({ error: "Active must be true or false." });
         update.active = req.body.active;
