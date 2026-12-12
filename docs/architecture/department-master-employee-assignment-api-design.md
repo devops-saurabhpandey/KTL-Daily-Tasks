@@ -1,6 +1,6 @@
 # KTL Department Master and Employee Assignment — API Design
 
-**Status:** Design specification only. No department records are seeded, no employee accounts are changed, and no API routes are implemented by this document.
+**Status:** Department Master and versioned Outlet–Department API are implemented on the Draft PR branch. No department records are seeded and no employee accounts are changed. Employee department assignment remains design-only pending KTL's cardinality and permission policy decision.
 
 ## 1. Current code audit
 
@@ -57,11 +57,11 @@ A single document makes the complete relationship-set replacement atomic on stan
 
 All routes below are proposals, not implemented endpoints:
 
-- `GET /api/departments`: authenticated list of active departments; Admin can request inactive entries.
-- `POST /api/departments`: Admin only; create department after code/name validation and audit.
-- `PATCH /api/departments/:id`: Admin only; allow display-name/description/active changes; never mutate stable code after issuance.
-- `GET /api/outlets/:id/departments`: return active department relationships for an outlet, subject to outlet access.
-- `PUT /api/outlets/:id/departments`: Admin only; replace relationship set with validated IDs and required `expectedVersion`; stale writes return HTTP 409.
+- `GET /api/departments`: implemented authenticated list of active departments; Admin can request inactive entries.
+- `POST /api/departments`: implemented Admin-only create after code/name validation and audit.
+- `PATCH /api/departments/:id`: implemented Admin-only display-name/description/active changes; stable code is immutable.
+- `GET /api/outlets/:id/departments`: implemented; returns active department relationships for an outlet, subject to outlet access.
+- `PUT /api/outlets/:id/departments`: implemented Admin-only replacement with validated IDs and required `expectedVersion`; stale writes return HTTP 409.
 - Employee department assignments are deliberately not included in this implementation yet; the cardinality and exact assignment policy must be confirmed before changing `users`.
 - `POST /api/users` and `PATCH /api/users/:id`: accept department assignment only after the department and outlet relationship are validated; preserve old request compatibility during transition.
 - `GET /api/users`: Admin-only employee account list must return safe public fields, including department display values/IDs, never password hashes, salts or session tokens.
