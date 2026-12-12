@@ -67,6 +67,15 @@ test("department master and outlet-department mapping enforce access and version
       }) }, adminCookie);
       assert.equal(created.status, 201);
       assert.equal((await call("/api/departments", { method: "POST", body: JSON.stringify({
+        code: "X".repeat(41), name: "Too Long Code"
+      }) }, adminCookie)).status, 400);
+      assert.equal((await call("/api/departments", { method: "POST", body: JSON.stringify({
+        code: "LONGNAME", name: "N".repeat(121)
+      }) }, adminCookie)).status, 400);
+      assert.equal((await call("/api/departments", { method: "POST", body: JSON.stringify({
+        code: "LONGDESC", name: "Long Description", description: "D".repeat(501)
+      }) }, adminCookie)).status, 400);
+      assert.equal((await call("/api/departments", { method: "POST", body: JSON.stringify({
         code: "ACCOUNT", name: "Duplicate"
       }) }, adminCookie)).status, 409);
       assert.equal((await call("/api/departments/" + created.body._id, {
