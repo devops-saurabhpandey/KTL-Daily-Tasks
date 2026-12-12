@@ -2,7 +2,6 @@ function hasAccountFullAccess(user, accountDepartmentId) {
   if (!user || !accountDepartmentId) return false;
   if (user.designation === "MD") return true;
   return user.designation === "CA" &&
-    String(user.departmentId || "") === String(accountDepartmentId) &&
-    Boolean(user.caVerification && user.caVerification.status === "verified");
+    String(user.departmentId || "") === String(accountDepartmentId);
 }
 module.exports = { hasAccountFullAccess };
