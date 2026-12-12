@@ -5,6 +5,7 @@ const { createAuth } = require("./auth");
 const { resolveOutletInput, hasOutletAccess, outletScopeFilter } = require("./outlet-compatibility");
 const { registerCustomerRoutes } = require("./customer-api");
 const { registerOutletRoutes } = require("./outlets-api");
+const { registerDepartmentRoutes } = require("./departments-api");
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
@@ -196,6 +197,7 @@ async function configureDatabase(db) {
   auth = createAuth({ app, db, outlets: OUTLETS });
   registerCustomerRoutes({ app, db, auth, outlets: OUTLETS });
   registerOutletRoutes({ app, db, auth });
+  registerDepartmentRoutes({ app, db, auth });
   app.get("*", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
   await db.collection("users").createIndex({ username: 1 }, { unique: true });
   await db.collection("sessions").createIndex({ tokenHash: 1 }, { unique: true });
@@ -205,6 +207,9 @@ async function configureDatabase(db) {
   await tasks.createIndex({ createdAt: -1 });
   await db.collection("outlets").createIndex({ codeNormalized: 1 }, { unique: true });
   await db.collection("outlets").createIndex({ nameNormalized: 1 }, { unique: true });
+  await db.collection("departments").createIndex({ codeNormalized: 1 }, { unique: true });
+  await db.collection("departments").createIndex({ nameNormalized: 1 }, { unique: true });
+  await db.collection("outlet_departments").createIndex({ outletId: 1 }, { unique: true });
   await db.collection("customers").createIndex({ outlet: 1, createdAt: -1 });
   await db.collection("customers").createIndex({ division: 1, status: 1, createdAt: -1 });
   return app;
