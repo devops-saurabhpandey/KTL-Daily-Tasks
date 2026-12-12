@@ -44,6 +44,39 @@
 </main>
 <script>
 const $=id=>document.getElementById(id);let items=[];
+const main=$("main")||document.querySelector("main");
+const authPanel=document.createElement("section");authPanel.className="panel";authPanel.style.marginBottom="16px";authPanel.id="authPanel";
+main.insertBefore(authPanel,main.firstChild);
+const appSections=[...main.querySelectorAll(".stats,.panel:not(#authPanel)")];
+function showApp(yes){appSections.forEach(el=>el.hidden=!yes);authPanel.hidden=yes;}
+async function authRequest(url,body){const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Authentication failed.");return d}
+async function initAuth(){
+  showApp(false);
+  try{
+    const status=await api("/api/auth/status");
+    if(!status.configured){renderAuth("bootstrap");return}
+    try{await api("/api/auth/me");showApp(true);$("authPanel").hidden=true;load();addLogout()}
+    catch{renderAuth("login")}
+  }catch(e){authPanel.innerHTML='<h2>Sign-in unavailable</h2><p class="error">'+esc(e.message)+'</p>'}
+}
+function renderAuth(mode){
+  authPanel.hidden=false;
+  const setup=mode==="bootstrap";
+  authPanel.innerHTML='<h2>'+(setup?'Initial Admin Setup':'KTL Employee Login')+'</h2><p class="muted">'+(setup?'Create the first administrator account. The bootstrap secret is configured privately on the server.':'Sign in with your KTL account.')+'</p><form id="authForm"><div class="grid">'+(setup?'<div><label for="bootstrapSecret">Bootstrap Secret *</label><input id="bootstrapSecret" type="password" autocomplete="off" required></div>':'')+'<div><label for="authUsername">Username *</label><input id="authUsername" minlength="3" maxlength="40" autocomplete="username" required></div><div><label for="authPassword">Password *</label><input id="authPassword" type="password" minlength="12" maxlength="128" autocomplete="'+(setup?'new-password':'current-password')+'" required></div></div><div class="actions"><button type="submit">'+(setup?'Create Admin':'Sign In')+'</button></div><div id="authMessage" role="status"></div></form>';
+  $("authForm").addEventListener("submit",async e=>{
+    e.preventDefault();$("authMessage").textContent="Please wait…";$("authMessage").className="";
+    try{
+      if(setup){await authRequest("/api/auth/bootstrap",{secret:$("bootstrapSecret").value,username:$("authUsername").value,password:$("authPassword").value});renderAuth("login");$("authPanel").insertAdjacentHTML("beforeend",'<p class="ok">Admin account created. Please sign in.</p>')}
+      else{await authRequest("/api/auth/login",{username:$("authUsername").value,password:$("authPassword").value});showApp(true);authPanel.hidden=true;addLogout();await load()}
+    }catch(err){$("authMessage").textContent=err.message;$("authMessage").className="error"}
+  });
+}
+function addLogout(){
+  if($("logoutBtn"))return;
+  const btn=document.createElement("button");btn.id="logoutBtn";btn.type="button";btn.textContent="Sign Out";btn.className="secondary";btn.style.cssText="position:fixed;right:12px;top:12px;width:auto;z-index:5";
+  btn.addEventListener("click",async()=>{try{await authRequest("/api/auth/logout",{});}finally{items=[];btn.remove();showApp(false);renderAuth("login")}});
+  document.body.appendChild(btn);
+}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(url,options={}){const r=await fetch(url,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Request failed");return d}
 function updateStats(){ $("total").textContent=items.length;$("platePending").textContent=items.filter(x=>x.numberPlateStatus!=="Received").length;$("rcPending").textContent=items.filter(x=>x.rcStatus!=="Received").length;}
