@@ -12,7 +12,7 @@ const MONGODB_URI = process.env.MONGODB_URI;
 const DB_NAME = process.env.MONGODB_DB || "ktl_daily_tasks";
 const OUTLETS = ["Ramadevi","Chunniganj","Keshav Nagar","Kannauj","Shivraj pur","Bilhaur","Unnao","Fatehpur"];
 let tasks;
-let requireAuth;
+let requireAuth = (req, res) => res.status(503).json({ error: "Authentication is unavailable until MongoDB is connected." });
 
 function clean(value) {
   return typeof value === "string" ? value.trim() : "";
