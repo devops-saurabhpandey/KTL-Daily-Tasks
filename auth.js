@@ -34,18 +34,6 @@ function createAuth({ app, db, outlets }) {
   const sessions = db.collection("sessions");
   const attempts = new Map();
 
-  app.use("/api", (req, res, next) => {
-    if (!["POST", "PATCH", "PUT", "DELETE"].includes(req.method)) return next();
-    const origin = req.headers.origin;
-    if (origin) {
-      try {
-        if (new URL(origin).host !== req.headers.host) return res.status(403).json({ error: "Cross-origin request blocked." });
-      } catch { return res.status(403).json({ error: "Invalid request origin." }); }
-    }
-    if (req.headers["sec-fetch-site"] === "cross-site") return res.status(403).json({ error: "Cross-site request blocked." });
-    next();
-  });
-
   app.get("/api/auth/status", async (req, res) => {
     try { res.json({ configured: Boolean(await users.findOne({}, { projection: { _id: 1 } })) }); }
     catch { res.status(503).json({ error: "Authentication service unavailable." }); }
@@ -180,6 +168,10 @@ function createAuth({ app, db, outlets }) {
       if (!id) return res.status(400).json({ error: "Invalid employee ID." });
       const target = await users.findOne({ _id: id });
       if (!target) return res.status(404).json({ error: "Employee account not found." });
+      if (target.role === "Admin" && target.active !== false && ((req.body.active === false) || (req.body.role && req.body.role !== "Admin"))) {
+        const activeAdmins = await users.countDocuments({ role: "Admin", active: true });
+        if (activeAdmins <= 1) return res.status(400).json({ error: "At least one active Admin account must remain." });
+      }
       if (String(req.user._id) === String(target._id) && (req.body.active === false || (req.body.role && req.body.role !== "Admin"))) return res.status(400).json({ error: "You cannot disable or demote your own administrator account." });
       const update = {};
       if (req.body.role !== undefined) {
