@@ -40,7 +40,9 @@ Existing business segments such as Arena, Nexa, Commercial and other operational
 
 ## 2. Relationship model
 
-- An employee belongs to a department (or multiple departments only if an authorised policy explicitly permits it).
+- Each employee belongs to exactly one department through a single `departmentId`; multiple department membership is not permitted.
+- Department Head and GM can view only their assigned department. AVP, Director and MD can view all departments, subject to outlet, record-level and action permissions.
+- Organisational designation is separate from login/security role; senior designation does not automatically grant write or approval permissions.
 - An employee may be assigned to one or more outlets.
 - A department can operate at multiple outlets.
 - An outlet can host multiple departments.
@@ -52,7 +54,7 @@ Existing business segments such as Arena, Nexa, Commercial and other operational
 
 - Keep the MongoDB outlets collection exclusively for outlet/location master records.
 - Introduce a controlled departments master for the seven supplied departments.
-- Employee records should ultimately reference department IDs and outlet IDs; preserve legacy fields during a reviewed compatibility period.
+- Employee records should ultimately reference one `departmentId`, a separately validated `designation`, and outlet IDs; preserve legacy fields during a reviewed compatibility period.
 - Operational records should carry separate departmentId, outletId and businessSegment (or the repository's equivalent stable references) as applicable.
 - Validate department membership and outlet assignment independently on every read/write route.
 - Do not migrate old strings or seed master records until KTL reviews the proposed master list, mappings and dry-run report.
@@ -61,7 +63,7 @@ Existing business segments such as Arena, Nexa, Commercial and other operational
 ## 4. Safe implementation sequence
 
 1. Audit all current division, outlet, employee assignment and report usages.
-2. Define department master schema, stable codes, permissions and employee assignment rules.
+2. Define department master schema, stable codes, one-department-per-employee assignment, designation-based visibility and route-level permissions.
 3. Keep Outlet Master limited to physical outlets and add the supplied locations only after KTL confirms canonical names and addresses.
 4. Design backward-compatible API fields and route-level tests.
 5. Produce dry-run reports for legacy mappings; no automatic rewrite.
