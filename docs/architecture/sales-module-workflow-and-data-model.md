@@ -153,7 +153,7 @@ The endpoint must enforce HR department membership and the dedicated permission,
 ## 9. Security and role boundaries
 
 - Department membership is exactly one department per employee. Sales operational access is restricted to Sales department employees plus explicitly authorized cross-department projections.
-- Account department access is separately restricted: only a verified CA assigned to Account and the MD receive full Account operational access. Admin, AVP and Director do not receive Account full access by designation/security role alone. Other Account employees receive only explicit least-privilege permissions. All high-risk finance/accounting actions remain audited and subject to applicable approval and segregation-of-duties controls.
+- Account department access is separately restricted: only a CA assigned to Account and the MD receive full Account operational access. Admin, AVP and Director do not receive Account full access by designation/security role alone. Other Account employees receive only explicit least-privilege permissions. All high-risk finance/accounting actions remain audited and subject to applicable approval and segregation-of-duties controls.
 - Department Head and GM see only their assigned department; AVP, Director and MD may read across departments subject to outlet/record/action scope. Designation never grants write or approval by itself.
 - HR's incentive permission is a narrow read-only exception, not broad Sales visibility.
 - Admin is a security role, not an organisational designation. Do not infer MD/Director/AVP from Admin.
