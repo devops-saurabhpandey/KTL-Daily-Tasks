@@ -23,4 +23,6 @@ jobs:
           node-version: 22
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm run check
+        env:
+          KTL_TEST_MONGODB_URI: mongodb://localhost:27017
       - run: docker build --tag ktl-daily-tasks:ci .
