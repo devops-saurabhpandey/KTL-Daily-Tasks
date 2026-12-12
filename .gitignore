@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+!.env.example
+backups/
+*.archive.gz.enc
+*.archive.gz
+*.dump
+*.bson
+*.metadata.json
