@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const { ObjectId } = require("mongodb");
 const { normalizeAssignedOutlets } = require("./outlet-compatibility");
+const { hasAccountFullAccess } = require("./account-access");
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const COOKIE_NAME = "ktl_session";
@@ -144,6 +145,14 @@ function createAuth({ app, db, outlets }) {
       next();
     };
   }
+  async function requireAccountFullAccess(req, res, next) {
+    try {
+      const accountDepartment = await db.collection("departments").findOne({ code: "ACCOUNT", active: true });
+      if (!accountDepartment) return res.status(503).json({ error: "Account department access policy is not configured." });
+      if (!hasAccountFullAccess(req.user, accountDepartment._id)) return res.status(403).json({ error: "Full Account department access is restricted to a verified CA assigned to Account or the MD." });
+      next();
+    } catch { res.status(500).json({ error: "Unable to verify Account department access." }); }
+  }
 
   app.get("/api/audit-logs", requireAuth, requireRole("Admin"), async (req, res) => {
     try {
@@ -270,6 +279,6 @@ function createAuth({ app, db, outlets }) {
     } catch { res.status(500).json({ error: "Unable to update employee account." }); }
   });
 
-  return { requireAuth, requireRole };
+  return { requireAuth, requireRole, requireAccountFullAccess };
 }
 module.exports = { createAuth, ROLES };
