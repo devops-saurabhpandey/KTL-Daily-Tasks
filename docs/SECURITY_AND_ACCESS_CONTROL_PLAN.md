@@ -121,3 +121,9 @@ Role matrix:
 | Auditor | Yes | No | No | Assigned |
 
 This remains a staged implementation, not a production release. Full end-to-end tests against a disposable MongoDB instance, security review, audit-log coverage, backup/restore verification, HTTPS/reverse-proxy review, and deployment validation are still outstanding. Keep the service private and do not enter real customer data until those gates pass.
+
+## Audit history — initial coverage
+
+The app now records successful login/logout, employee account creation/update, and task creation/update events. Admin can view the most recent 200 events in the Admin dashboard or through the Admin-only `GET /api/audit-logs` endpoint. Entries avoid passwords, password hashes, session tokens, and customer contact details; task events record the task ID, actor, outlet, and changed field names.
+
+This is application-level audit history, not a tamper-proof compliance log. Hardened append-only storage, retention policy, export controls, alerting, and independent audit review remain future release gates.
